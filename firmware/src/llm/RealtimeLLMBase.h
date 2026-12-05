@@ -39,6 +39,7 @@ public:   //本当はprivateにしたいところだがコールバック関数�
     int rtRecSamplerate;
     int rtRecLength;
     bool realtime_recording;
+    bool realtimeInputStreamOpen;
     bool response_done;
     portTickType startTime;
 
@@ -58,6 +59,8 @@ public:
 
     virtual void chat(String text, const char *base64_buf = NULL) {};   //dummy
     virtual String& buildInputAudioJson(String& jsonBuf, String& base64) = 0;
+    // Provider-specific signal to flush/finalize input when microphone capture stops.
+    virtual void endRealtimeInputStream() {}
 
     // Inject a proactive user-role message and trigger a response. Used for
     // scheduled greetings (midnight bedtime, weekday morning briefings).

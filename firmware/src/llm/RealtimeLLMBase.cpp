@@ -45,6 +45,7 @@ RealtimeLLMBase::RealtimeLLMBase(llm_param_t param) :
     rtRecSamplerate(RT_REC_SAMPLE_RATE),
     rtRecLength(RT_REC_LENGTH),
     realtime_recording(false),
+    realtimeInputStreamOpen(false),
     response_done(false),
     startTime(0),
     nextBufIdx(0),
@@ -76,6 +77,13 @@ void RealtimeLLMBase::webSocketProcess()
     // its TLS client are not thread-safe.
     onWebSocketTick();
 
+    // Flush Gemini Live's cached input when local capture stops. Keep WebSocket
+    // writes on this task because WebSocketsClient is not thread-safe.
+    if (!realtime_recording && realtimeInputStreamOpen) {
+        endRealtimeInputStream();
+        realtimeInputStreamOpen = false;
+    }
+
 #ifdef REALTIME_API_WITH_TTS
     if(response_done && !speaking){
         startRealtimeRecord();
@@ -103,6 +111,7 @@ void RealtimeLLMBase::webSocketProcess()
 #else
         String audioJsonBuf("");
         webSocket.sendTXT(buildInputAudioJson(audioJsonBuf, audio_base64));
+        realtimeInputStreamOpen = true;
 #endif
 
         portTickType elapsedTime = checkRealtimeRecordTimeout();

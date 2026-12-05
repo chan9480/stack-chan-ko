@@ -115,30 +115,12 @@ void RealtimeAiMod::display_touched(int16_t x, int16_t y)
     sw_tone();
     return;
   }
-  if (box_stt.contain(x, y))
-  {
-    sw_tone();
-    toggleRealtimeRecord();
-  }
-#ifdef USE_SERVO
-  if (box_servo.contain(x, y))
-  {
-    sw_tone();
-    servo_home = !servo_home;
-    // Cancel any in-flight gesture suppression so the user's explicit toggle
-    // takes effect immediately (otherwise post-dialog suppress windows can
-    // swallow the first few seconds of intended idle gaze).
-    gesture_suppress_until = 0;
-  }
-#endif
-  if (box_BtnA.contain(x, y))
-  {
-    //sw_tone();
-  }
-  if (box_BtnC.contain(x, y))
-  {
-    btnC_pressed();
-  }
+  // The status prompt is drawn at the bottom of the display. Treat every tap
+  // in this mode as the listen/stop control so the prompt is always actionable.
+  (void)x;
+  (void)y;
+  sw_tone();
+  toggleRealtimeRecord();
 
 }
 

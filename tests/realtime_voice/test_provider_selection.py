@@ -26,6 +26,24 @@ class RealtimeProviderContractTests(unittest.TestCase):
         self.assertIn('llm_type == LLM_TYPE_GEMINI) provider = "gemini"', robot)
         self.assertIn('provider: ""', sample)
 
+    def test_realtime_ai_tap_area_covers_the_whole_screen(self):
+        source = (ROOT / "firmware/src/mod/AiStackChan/RealtimeAiMod.cpp").read_text()
+        handler = source.split("void RealtimeAiMod::display_touched", 1)[1].split(
+            "void RealtimeAiMod::doubleTapped", 1
+        )[0]
+        self.assertIn("toggleRealtimeRecord();", handler)
+        self.assertNotIn("box_stt.contain", handler)
+
+    def test_stopping_capture_flushes_live_audio(self):
+        base = (ROOT / "firmware/src/llm/RealtimeLLMBase.cpp").read_text()
+        gemini = (ROOT / "firmware/src/llm/Gemini/GeminiLive.cpp").read_text()
+        gemini_header = (ROOT / "firmware/src/llm/Gemini/GeminiLive.h").read_text()
+        header = (ROOT / "firmware/src/llm/RealtimeLLMBase.h").read_text()
+        self.assertIn("bool realtimeInputStreamOpen;", header)
+        self.assertIn("endRealtimeInputStream();", base)
+        self.assertIn("virtual void endRealtimeInputStream();", gemini_header)
+        self.assertIn("audioStreamEnd", gemini)
+
 
 if __name__ == "__main__":
     unittest.main()

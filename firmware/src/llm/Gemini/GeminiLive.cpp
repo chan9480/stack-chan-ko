@@ -367,4 +367,11 @@ String& GeminiLive::buildInputAudioJson(String& jsonBuf, String& base64)
     return jsonBuf;
 }
 
+void GeminiLive::endRealtimeInputStream()
+{
+    // Automatic activity detection is enabled by default. This flushes any
+    // buffered final speech when the user stops or the local listen timer ends.
+    webSocket.sendTXT("{\"realtimeInput\":{\"audioStreamEnd\":true}}");
+}
+
 #endif  //REALTIME_API
