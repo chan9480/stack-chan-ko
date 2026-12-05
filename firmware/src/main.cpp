@@ -16,8 +16,9 @@
 #include "IdleMotion.h"
 #include "IdleTalk.h"
 #include "PetReaction.h"
-#include "TouchReaction.h"
+#include "ScreenTouch.h"
 #include "WakeWordRt.h"
+#include "HeadSensor.h"
 #include "BatteryReaction.h"
 #include "NightMode.h"
 #include "Proximity.h"
@@ -711,7 +712,8 @@ void setup()
   //  - night mode: dim screen, sleepy bias, bedtime greeting
   idle_talk_init();
   pet_reaction_init();
-  touch_reaction_init();
+  screen_touch_init();
+  head_sensor_init();
   wakeword_rt_init();
   battery_reaction_init();
   night_mode_init();
@@ -739,7 +741,8 @@ void loop()
   // with the framework and never races on the shared bus. Each is self-throttled.
   proximity_tick();
   pet_reaction_tick();
-  touch_reaction_tick();
+  screen_touch_tick();
+  head_sensor_tick();   // StackChan body HEAD sensor (Si12T) → pet reaction
   battery_reaction_tick();
   night_mode_tick();
   idle_talk_tick();   // proactive speech (kept on main loop for WS-write safety)
@@ -787,8 +790,9 @@ void loop()
       int16_t dx = t.distanceX();
       int16_t dy = t.distanceY();
 
-      // detect flick right/left
-      if(abs(dx) >= abs(dy))
+      // detect flick right/left. Require a long horizontal swipe so a quick
+      // stroke on the face does not switch modes by accident.
+      if(abs(dx) >= abs(dy) && abs(dx) >= M5.Display.width() * 2 / 5)
       {
         if(dx > 0){
           change_mod(true);
@@ -798,7 +802,7 @@ void loop()
         }
       }
     }
-    else if (t.wasReleased() && !touch_reaction_release_was_drag())
+    else if (t.wasReleased() && !screen_touch_release_was_drag())
     {
       mod->display_touched(t.x, t.y);
     }

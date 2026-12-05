@@ -356,24 +356,24 @@
       .catch(e => setStatus($('petStatus'), '실패: ' + e, false));
   });
 
-  // ---------- 터치 반응 ----------
-  function loadTouch() {
-    fetch('/touch_get').then(r => r.json()).then(d => {
-      $('touchLook').checked = !!d.lookEnabled;
-      $('touchStroke').checked = !!d.strokeEnabled;
-      $('touchThresh').value = d.strokeThreshold;
-    }).catch(e => setStatus($('touchStatus'), '로드 실패: ' + e, false));
+  // ---------- 화면 터치 반응 (LCD) ----------
+  function loadScreenTouch() {
+    fetch('/screen_touch_get').then(r => r.json()).then(d => {
+      $('screenTouchLook').checked = !!d.lookEnabled;
+      $('screenTouchStroke').checked = !!d.strokeEnabled;
+      $('screenTouchThresh').value = d.strokeThreshold;
+    }).catch(e => setStatus($('screenTouchStatus'), '로드 실패: ' + e, false));
   }
-  $('touchSaveBtn').addEventListener('click', () => {
+  $('screenTouchSaveBtn').addEventListener('click', () => {
     const obj = {
-      lookEnabled: $('touchLook').checked,
-      strokeEnabled: $('touchStroke').checked,
-      strokeThreshold: parseInt($('touchThresh').value, 10),
+      lookEnabled: $('screenTouchLook').checked,
+      strokeEnabled: $('screenTouchStroke').checked,
+      strokeThreshold: parseInt($('screenTouchThresh').value, 10),
     };
-    setStatus($('touchStatus'), '저장 중...', true);
-    postJson('/touch_set', obj)
-      .then(o => setStatus($('touchStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
-      .catch(e => setStatus($('touchStatus'), '실패: ' + e, false));
+    setStatus($('screenTouchStatus'), '저장 중...', true);
+    postJson('/screen_touch_set', obj)
+      .then(o => setStatus($('screenTouchStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
+      .catch(e => setStatus($('screenTouchStatus'), '실패: ' + e, false));
   });
 
   // ---------- 배터리 반응 ----------
@@ -674,7 +674,7 @@
   loadProx();
   loadTalk();
   loadPet();
-  loadTouch();
+  loadScreenTouch();
   loadBatt();
   loadNight();
   loadEyeColor();
@@ -692,12 +692,14 @@
         ['가동 시간', fmtDur(d.uptimeSec)],
         ['마지막 재부팅 원인', d.resetReason],
         ['음성 provider', d.provider || '-'],
+        ['모드', esc(d.mode || '-') + (d.nightSleeping ? ' (밤 모드: 자는 중)' : '')],
         ['세션', d.sessionReady ? '연결됨' : '연결 안 됨'],
         ['상태', d.speaking ? '말하는 중' : (d.listening ? '듣는 중' : '대기')],
         ['연결/끊김', (d.connects | 0) + ' / ' + (d.disconnects | 0)],
         ['워치독 재연결', d.watchdogResets | 0],
         ['마지막 이벤트', esc(d.lastEvent || '-') + (d.lastEventAgoSec >= 0 ? ' (' + fmtDur(d.lastEventAgoSec) + ' 전)' : '')],
         ['장기 기억', d.memoryEnabled ? '켜짐' : '꺼짐'],
+        ['머리 센서', d.headSensor && d.headSensor.detected ? ('감지됨 (L' + d.headSensor.left + ' M' + d.headSensor.middle + ' R' + d.headSensor.right + ', 쓰담 ' + d.headSensor.strokes + '회)') : '없음'],
         ['호출어', d.wakeword && d.wakeword.supported ? ((d.wakeword.enabled ? '켜짐' : '꺼짐') + ', ' + d.wakeword.count + '개 등록') : '미지원'],
         ['WiFi 신호', d.wifiRssi + ' dBm'],
         ['내부 메모리', Math.round(d.heapInternal / 1024) + ' KB (최저 ' + Math.round(d.heapInternalMin / 1024) + ' KB)'],

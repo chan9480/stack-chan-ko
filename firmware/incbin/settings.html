@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>스택짱 설정</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script src="settings.js?v=13" defer></script>
+  <script src="settings.js?v=14" defer></script>
   <style>
     html { font-size: 16px; }
     body { font-family: Arial, sans-serif; margin: 0.8em; background: #f4f5f7; color: #222; }
@@ -256,7 +256,7 @@
 
   <!-- ============ 쓰담 반응 ============ -->
   <details>
-    <summary>쓰다듬기 반응 (들어올림 · 쓰담)</summary>
+    <summary>쓰다듬기 반응 (머리 센서 · 몸체 흔들림)</summary>
     <div class="body">
       <div id="petDetect" class="note"></div>
       <label><input type="checkbox" id="petEnabled"> 쓰담 반응 켜기</label>
@@ -275,15 +275,15 @@
 
   <!-- ============ 터치 반응 ============ -->
   <details>
-    <summary>터치 반응 (쓰담 · 시선 따라가기)</summary>
+    <summary>화면 터치 반응 (화면 쓰담 · 시선 따라가기)</summary>
     <div class="body">
-      <label style="font-weight:normal"><input type="checkbox" id="touchLook"> 터치한 쪽을 바라보기</label>
-      <label style="font-weight:normal"><input type="checkbox" id="touchStroke"> 화면 쓰다듬으면 좋아하기</label>
+      <label style="font-weight:normal"><input type="checkbox" id="screenTouchLook"> 화면을 누른 쪽을 바라보기</label>
+      <label style="font-weight:normal"><input type="checkbox" id="screenTouchStroke"> 화면 쓰다듬으면 좋아하기</label>
       <label>쓰담 인식 민감도 (드래그 거리, 작을수록 민감)</label>
-      <input type="number" id="touchThresh" min="20" max="800">
-      <button type="button" id="touchSaveBtn">터치 설정 저장</button>
-      <div id="touchStatus" class="status"></div>
-      <p class="note">쓰담 반응은 위 "쓰다듬기 반응"의 표정/멘트를 함께 사용합니다.</p>
+      <input type="number" id="screenTouchThresh" min="20" max="800">
+      <button type="button" id="screenTouchSaveBtn">화면 터치 설정 저장</button>
+      <div id="screenTouchStatus" class="status"></div>
+      <p class="note">화면 쓰담은 위 "쓰다듬기 반응"의 표정/멘트를 함께 사용합니다. 머리 센서와는 별개입니다.</p>
     </div>
   </details>
 

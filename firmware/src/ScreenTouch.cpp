@@ -3,7 +3,7 @@
 #include <ArduinoJson.h>
 #include <M5Unified.h>
 #include <Avatar.h>
-#include "TouchReaction.h"
+#include "ScreenTouch.h"
 #include "IdleMotion.h"
 #include "IdleTalk.h"
 #include "PetReaction.h"
@@ -12,7 +12,9 @@
 using namespace m5avatar;
 extern Avatar avatar;
 
-#define TOUCH_SPIFFS_PATH  "/touch.json"
+// SCREEN touch config. File name kept from before the rename so saved
+// settings survive the update.
+#define SCREEN_TOUCH_SPIFFS_PATH  "/touch.json"
 
 // Config is only touched from the loop task — no mutex needed.
 static bool g_lookEnabled    = true;
@@ -23,27 +25,27 @@ static int  g_strokeThreshold = 120;   // accumulated drag pixels to count as a 
 static const int TAP_MAX_DRAG_PX = 40;
 static bool g_releaseWasDrag = false;
 
-bool touch_reaction_release_was_drag() { return g_releaseWasDrag; }
+bool screen_touch_release_was_drag() { return g_releaseWasDrag; }
 
 static void load_from_spiffs() {
-    if (!SPIFFS.exists(TOUCH_SPIFFS_PATH)) {
-        Serial.println("[touch] no touch.json — using defaults");
+    if (!SPIFFS.exists(SCREEN_TOUCH_SPIFFS_PATH)) {
+        Serial.println("[screen] no touch.json — using defaults");
         return;
     }
-    File f = SPIFFS.open(TOUCH_SPIFFS_PATH, "r");
+    File f = SPIFFS.open(SCREEN_TOUCH_SPIFFS_PATH, "r");
     if (!f) return;
     String body = f.readString();
     f.close();
     DynamicJsonDocument doc(512);
-    if (deserializeJson(doc, body)) { Serial.println("[touch] parse error — defaults"); return; }
+    if (deserializeJson(doc, body)) { Serial.println("[screen] parse error — defaults"); return; }
     g_lookEnabled     = doc["lookEnabled"]     | g_lookEnabled;
     g_strokeEnabled   = doc["strokeEnabled"]   | g_strokeEnabled;
     g_strokeThreshold = doc["strokeThreshold"] | g_strokeThreshold;
     if (g_strokeThreshold < 20) g_strokeThreshold = 20;
-    Serial.println("[touch] loaded config from SPIFFS");
+    Serial.println("[screen] loaded config from SPIFFS");
 }
 
-String touch_reaction_get_json() {
+String screen_touch_get_json() {
     DynamicJsonDocument doc(512);
     doc["lookEnabled"]     = g_lookEnabled;
     doc["strokeEnabled"]   = g_strokeEnabled;
@@ -51,24 +53,24 @@ String touch_reaction_get_json() {
     String out; serializeJson(doc, out); return out;
 }
 
-bool touch_reaction_set_json(const String& json) {
+bool screen_touch_set_json(const String& json) {
     DynamicJsonDocument doc(512);
     if (deserializeJson(doc, json)) return false;
     if (doc.containsKey("lookEnabled"))     g_lookEnabled     = doc["lookEnabled"];
     if (doc.containsKey("strokeEnabled"))   g_strokeEnabled   = doc["strokeEnabled"];
     if (doc.containsKey("strokeThreshold")) g_strokeThreshold = doc["strokeThreshold"];
     if (g_strokeThreshold < 20) g_strokeThreshold = 20;
-    File f = SPIFFS.open(TOUCH_SPIFFS_PATH, "w");
-    if (!f) { Serial.println("[touch] SPIFFS open(w) failed"); return false; }
-    f.print(touch_reaction_get_json());
+    File f = SPIFFS.open(SCREEN_TOUCH_SPIFFS_PATH, "w");
+    if (!f) { Serial.println("[screen] SPIFFS open(w) failed"); return false; }
+    f.print(screen_touch_get_json());
     f.close();
-    Serial.println("[touch] saved config to SPIFFS");
+    Serial.println("[screen] saved config to SPIFFS");
     return true;
 }
 
 extern volatile bool g_inAiMod;     // defined in RealtimeAiMod.cpp
 
-void touch_reaction_tick() {
+void screen_touch_tick() {
     g_releaseWasDrag = false;   // per-iteration flag; clear before any early return
 #if defined(ARDUINO_M5STACK_Core2) || defined(ARDUINO_M5STACK_CORES3)
     if (!g_inAiMod) return;         // 쓰담/시선은 AI 대화 모드에서만 — 포토프레임 등 스와이프 오인 방지
@@ -101,7 +103,7 @@ void touch_reaction_tick() {
         // A real stroke = enough accumulated drag, and NOT a quick flick (which
         // the mod uses to switch screens) — so we don't fight that gesture.
         if (g_strokeEnabled && !t.wasFlicked() && strokeAccum > g_strokeThreshold) {
-            Serial.printf("[touch] stroke (%dpx) -> pet\n", strokeAccum);
+            Serial.printf("[screen] stroke (%dpx) -> pet\n", strokeAccum);
             idle_talk_note_activity();
             pet_reaction_fire();
         }
@@ -110,7 +112,7 @@ void touch_reaction_tick() {
 #endif
 }
 
-void touch_reaction_init() {
+void screen_touch_init() {
     load_from_spiffs();
-    Serial.println("[touch] ready (polled from loop)");
+    Serial.println("[screen] ready (polled from loop)");
 }

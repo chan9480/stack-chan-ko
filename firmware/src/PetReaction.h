@@ -13,9 +13,10 @@
 
 void   pet_reaction_init();
 void   pet_reaction_tick();   // poll from loop() (IMU lift/stroke)
-bool   pet_reaction_fire();   // run the happy reaction now (shared by IMU + touch stroke);
+bool   pet_reaction_fire();   // run the happy reaction now (shared by IMU, HEAD sensor and SCREEN stroke);
                               // respects enabled + cooldown. Returns true if it fired.
 String pet_reaction_get_json();
+String pet_reaction_debug_json();   // live detector stats since the last call (tuning)
 bool   pet_reaction_set_json(const String& json);
 
 #endif  // _PET_REACTION_H

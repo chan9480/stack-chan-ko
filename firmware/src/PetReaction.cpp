@@ -38,6 +38,30 @@ static PetConfig g_cfg;
 static SemaphoreHandle_t g_mux = NULL;
 static volatile bool g_detected = false;
 
+// Live detector statistics for tuning; reset on every /pet_debug read.
+struct PetDebug {
+    uint32_t samples, active, fired;
+    uint32_t blockGesture, blockServo, blockSpeak, blockAfterSpeak;
+    float energy, maxEnergy, maxGyro, maxAcc, maxJerk;
+};
+static PetDebug g_dbg = {};
+
+String pet_reaction_debug_json() {
+    PetDebug d = g_dbg;
+    g_dbg = PetDebug{};
+    g_dbg.energy = d.energy;
+    int sens = g_cfg.sensitivity;   // int read; config lock is defined below
+    char buf[384];
+    snprintf(buf, sizeof(buf),
+        "{\"t\":%lu,\"samples\":%lu,\"active\":%lu,\"fired\":%lu,"
+        "\"blockGesture\":%lu,\"blockServo\":%lu,\"blockSpeak\":%lu,\"blockAfterSpeak\":%lu,"
+        "\"energy\":%.2f,\"maxEnergy\":%.2f,\"maxGyro\":%.1f,\"maxAcc\":%.3f,\"maxJerk\":%.3f,\"threshold\":%.0f}",
+        (unsigned long)millis(), (unsigned long)d.samples, (unsigned long)d.active, (unsigned long)d.fired,
+        (unsigned long)d.blockGesture, (unsigned long)d.blockServo, (unsigned long)d.blockSpeak, (unsigned long)d.blockAfterSpeak,
+        d.energy, d.maxEnergy, d.maxGyro, d.maxAcc, d.maxJerk, 0.45f - (sens - 1) * 0.03f);
+    return String(buf);
+}
+
 static void lock()   { if (g_mux) xSemaphoreTake(g_mux, portMAX_DELAY); }
 static void unlock() { if (g_mux) xSemaphoreGive(g_mux); }
 
@@ -129,12 +153,13 @@ bool pet_reaction_set_json(const String& json) {
     return true;
 }
 
-// Shared cooldown across IMU and touch-stroke triggers.
+// Shared cooldown across IMU, HEAD sensor and SCREEN-stroke triggers.
 static uint32_t g_lastPetMs = 0;
 static uint32_t g_lastSpeakMs = 0;
 
 // Run the happy "pet me" reaction now. Respects enabled + a 3s cooldown.
-// Called from pet_reaction_tick() (IMU) and from the touch-stroke handler.
+// Called from pet_reaction_tick() (IMU), head_sensor_tick() (HEAD sensor) and
+// the SCREEN-stroke handler in ScreenTouch.cpp.
 extern volatile bool g_inAiMod;   // defined in RealtimeAiMod.cpp
 
 // Speech (if any) MUST be issued from the main loop context (both callers are).
@@ -189,10 +214,29 @@ void pet_reaction_tick() {
     unlock();
     if (!enabled) return;
 
+    // Diagnostics (/pet_debug): sample the IMU before any suppression so the
+    // raw signal is visible even while detection is paused.
+    {
+        float dgx, dgy, dgz, dax, day, daz;
+        if (M5.Imu.getGyro(&dgx, &dgy, &dgz) && M5.Imu.getAccel(&dax, &day, &daz)) {
+            float gyro = sqrtf(dgx * dgx + dgy * dgy + dgz * dgz);
+            float acc = fabsf(sqrtf(dax * dax + day * day + daz * daz) - 1.0f);   // |a| - 1g
+            static float prevAx = 0, prevAy = 0, prevAz = 0;
+            float jerk = sqrtf((dax - prevAx) * (dax - prevAx) + (day - prevAy) * (day - prevAy) + (daz - prevAz) * (daz - prevAz));
+            prevAx = dax; prevAy = day; prevAz = daz;
+            g_dbg.samples++;
+            if (gyro > g_dbg.maxGyro) g_dbg.maxGyro = gyro;
+            if (acc > g_dbg.maxAcc) g_dbg.maxAcc = acc;
+            if (jerk > g_dbg.maxJerk) g_dbg.maxJerk = jerk;
+        }
+        g_dbg.energy = energy;
+        if (energy > g_dbg.maxEnergy) g_dbg.maxEnergy = energy;
+    }
+
     // While a gesture is running the servo physically moves the head, which the
     // IMU registers as motion — ignore it so we don't react to our own gestures.
-    if (now < gesture_suppress_until) { energy *= 0.7f; return; }
-    if (now < g_servoSelfMoveUntil)   { energy *= 0.7f; return; }
+    if (now < gesture_suppress_until) { g_dbg.blockGesture++; energy *= 0.7f; return; }
+    if (now < g_servoSelfMoveUntil)   { g_dbg.blockServo++;   energy *= 0.7f; return; }
 
     // While Stack-chan is speaking, the speaker physically vibrates the case and
     // the IMU reads it as motion → self-triggered "petting" → it talks to itself.
@@ -205,22 +249,32 @@ void pet_reaction_tick() {
 #if defined(REALTIME_API)
     if (robot && robot->llm && robot->llm->isSpeaking()) speakingNow = true;
 #endif
-    if (speakingNow) { lastSpeakEndMs = now; energy *= 0.7f; g_lastPetMs = now; return; }
-    if (now - lastSpeakEndMs < 2000) { energy *= 0.7f; return; }
+    if (speakingNow) { g_dbg.blockSpeak++; lastSpeakEndMs = now; energy *= 0.7f; g_lastPetMs = now; return; }
+    if (now - lastSpeakEndMs < 2000) { g_dbg.blockAfterSpeak++; energy *= 0.7f; return; }
+    g_dbg.active++;
 
-    float gx, gy, gz;
-    if (!M5.Imu.getGyro(&gx, &gy, &gz)) return;
-    float motion = sqrtf(gx * gx + gy * gy + gz * gz);   // deg/s
+    // Detect petting from accelerometer jerk (change in acceleration between
+    // 40 ms samples), not gyro rate. Measured on the robot: its own head moves
+    // reach ~96 deg/s gyro, more than gentle petting (median ~37 deg/s), but
+    // jerk stays near 0.006 g idle versus ~0.30 g while being stroked.
+    // A stroke is a run of jerk spikes, so count hits with a decaying score;
+    // one isolated knock scores 1 and does not fire.
+    float ax, ay, az;
+    if (!M5.Imu.getAccel(&ax, &ay, &az)) return;
+    static float lastAx = 0, lastAy = 0, lastAz = 0;
+    static bool haveLast = false;
+    float jerk = haveLast ? sqrtf((ax - lastAx) * (ax - lastAx) + (ay - lastAy) * (ay - lastAy) + (az - lastAz) * (az - lastAz)) : 0.0f;
+    lastAx = ax; lastAy = ay; lastAz = az; haveLast = true;
 
-    // Low-pass the motion into a decaying "handling energy" score.
-    energy = energy * 0.80f + motion * 0.20f;
-
-    // sensitivity 1..10 -> threshold ~260 (hard) .. 35 (easy)
-    float threshold = 285.0f - sensitivity * 25.0f;
+    // sensitivity 1..10 -> per-sample jerk threshold 0.45 g (hard) .. 0.18 g (easy)
+    float jerkThr = 0.45f - (sensitivity - 1) * 0.03f;
+    energy = energy * 0.85f + (jerk > jerkThr ? 1.0f : 0.0f);
+    const float threshold = 1.8f;   // ~2 consecutive or 3 closely spaced spikes
 
     if (energy > threshold) {
         if (pet_reaction_fire()) {
-            Serial.printf("[pet] (imu) energy=%.0f thr=%.0f\n", energy, threshold);
+            g_dbg.fired++;
+            Serial.printf("[pet] (imu) score=%.2f jerkThr=%.2f\n", energy, jerkThr);
             energy = 0.0f;   // reset so we don't immediately retrigger
         }
     }
