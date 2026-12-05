@@ -3,10 +3,9 @@
 
 #include <Arduino.h>
 
-// GPT-4o vision for the realtime mode. The Realtime API itself can't take images,
-// so this captures a JPEG, sends it to /v1/chat/completions (gpt-4o-mini) as a
-// separate REST call, then injects the short description back into the live
-// conversation via pushUserText so Stack-chan speaks about what it saw.
+// Camera vision for the realtime mode. The Realtime API itself can't take images,
+// so this captures a JPEG, sends it to the selected provider as a separate REST
+// call, then injects the short description into the live conversation.
 //
 // Only does anything in a build with -DENABLE_CAMERA. Always compiles (no-ops
 // otherwise) so the web handler and sensor guards can call it unconditionally.

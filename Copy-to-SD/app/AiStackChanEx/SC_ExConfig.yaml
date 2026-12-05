@@ -3,6 +3,13 @@
 llm:
   type: 0                            # 0:ChatGPT  1:ModuleLLM  2:ModuleLLM(Function Calling)
 
+# Camera image description provider (CoreS3 realtime-camera build only).
+# Supported: openai, gemini. Leave model empty to use the provider default.
+# gemini uses Google AI Studio / Gemini Developer API, not Gemini Live voice mode.
+vision:
+  provider: "openai"
+  model: ""
+
 tts:
   type: 0                            # 0:VOICEVOX  1:ElevenLabs  2:OpenAI TTS  3:AquesTalk 4:ModuleLLM
   model: ""                          # VOICEVOX, AquesTalk (modelは未対応)

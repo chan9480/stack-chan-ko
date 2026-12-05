@@ -29,6 +29,7 @@ M5Stack **CoreS3** 위에서 동작하는 **한국어 가족용 AI 로봇** 펌�
 ## 주요 기능
 
 - **한국어 음성 대화** — OpenAI Realtime API. 항상 한국어로만 응답하도록 페르소나가 고정.
+- **카메라 이미지 설명** — CoreS3 카메라 빌드에서 OpenAI 또는 Google AI Studio Gemini provider를 선택할 수 있습니다. 설정은 [카메라 사용법](doc/gpt4o_cores3camera.md) 참조.
 - **RoboEyes 도형 눈** — 카툰 캐릭터가 아니라 [FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes) 기반의 부드러운 도형 눈(EMO/Luna 스타일). 6감정 표정 + 말하는 눈 + 시선 + 수면 눈.
 - **감정 합주** — 표정 변화에 맞춰 서보(목)가 제스처. 기쁨/슬픔/화남/의심/졸림/평온.
 - **페르소나 프리셋** — 기본/여자친구/친구/비서. 웹 설정에서 즉시 전환·편집.

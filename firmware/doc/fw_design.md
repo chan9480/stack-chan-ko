@@ -38,6 +38,14 @@ Notes on FW design, etc.
 
 ## Realtime API Function Calling
 
+## Camera Vision API Providers
+
+- `CameraVision.cpp` owns capture, provider selection, and injection of the returned description into the active Realtime conversation.
+- `src/vision/VisionProvider.h` defines the provider boundary; each provider owns its authentication header, request shape, and response parser. OpenAI and Gemini are separate implementations so additional providers can be added without changing camera capture or conversation injection.
+- The provider and model are non-secret `vision` settings in `SC_ExConfig.yaml`. The selected provider's API key is `apikey.vision` in `SC_SecConfig.yaml`; an empty key falls back to `apikey.aiservice` only for the legacy OpenAI path.
+- Each provider supplies its own root CA to the shared HTTPS helper, which validates TLS before sending the API key.
+- Realtime voice API selection remains independent. Gemini camera analysis uses the Gemini Developer API `generateContent` endpoint and does not change Gemini Live voice behavior.
+
 ### Avatar Expression
 
 Realtime API ビルドでは、Function Calling により AI が会話中の感情に合わせて Avatar の表情を変更できる。

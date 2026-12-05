@@ -99,6 +99,7 @@ wifi:
 apikey:
   stt: "********"       # ApiKey of SpeechToText Service (OpenAI Whisper/ Google Cloud STT 何れかのキー)
   aiservice: "********" # ApiKey of AIService (OpenAI ChatGPT)
+  vision: ""            # 任意。カメラ分析用APIキー。Gemini利用時はGoogle AI Studioキーを設定
   tts: "********"       # ApiKey of TextToSpeech Service (VoiceVox / ElevenLabs/ OpenAI 何れかのキー)
 ```
 

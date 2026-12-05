@@ -7,4 +7,5 @@ wifi:
 apikey:
   stt: "********"       # ApiKey of SpeechToText Service
   aiservice: "********" # ApiKey of AIService
+  vision: ""            # Camera provider key; Gemini requires this, OpenAI falls back to aiservice
   tts: "********"       # ApiKey of TextToSpeech Service

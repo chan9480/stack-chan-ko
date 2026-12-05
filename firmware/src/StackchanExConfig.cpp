@@ -1,8 +1,31 @@
 #include "StackchanExConfig.h"
 #include "share/SDUtil.h"
 
-StackchanExConfig::StackchanExConfig() {};
+StackchanExConfig::StackchanExConfig() {
+    _ex_parameters.vision.provider = "openai";
+    _ex_parameters.vision.model = "";
+};
 StackchanExConfig::~StackchanExConfig() {};
+
+void StackchanExConfig::loadConfig(fs::FS& fs, const char *app_yaml_filename, uint32_t app_yaml_filesize,
+                                   const char* secret_yaml_filename, uint32_t secret_yaml_filesize,
+                                   const char* basic_yaml_filename, uint32_t basic_yaml_filesize)
+{
+    StackchanSystemConfig::loadConfig(fs, app_yaml_filename, app_yaml_filesize,
+                                      secret_yaml_filename, secret_yaml_filesize,
+                                      basic_yaml_filename, basic_yaml_filesize);
+
+    _vision_api_key = "";
+    File secret_file = fs.open(secret_yaml_filename);
+    if (secret_file) {
+        DynamicJsonDocument doc(secret_yaml_filesize);
+        auto err = deserializeYml(doc, secret_file);
+        if (!err) {
+            _vision_api_key = doc["apikey"]["vision"].as<String>();
+        }
+        secret_file.close();
+    }
+}
 
 
 void StackchanExConfig::basicConfigNotFoundCallback(void)
@@ -123,6 +146,9 @@ void StackchanExConfig::setExtendSettings(DynamicJsonDocument doc)
     }
     _ex_parameters.llm.enableMemory = doc["llm"]["enableMemory"].as<bool>();
 
+    _ex_parameters.vision.provider = doc["vision"]["provider"] | "openai";
+    _ex_parameters.vision.model = doc["vision"]["model"] | "";
+
     _ex_parameters.tts.type         = doc["tts"]["type"].as<int>();
     _ex_parameters.tts.model        = doc["tts"]["model"].as<String>();
     _ex_parameters.tts.voice        = doc["tts"]["voice"].as<String>();
@@ -152,6 +178,9 @@ void StackchanExConfig::printExtParameters(void)
         M5_LOGI("llm mcpServer[%d] port: %d", i, _ex_parameters.llm.mcpServer[i].port);
     }
     M5_LOGI("llm enableMemory: %s", _ex_parameters.llm.enableMemory ? "true":"false");
+
+    M5_LOGI("vision provider: %s", _ex_parameters.vision.provider.c_str());
+    M5_LOGI("vision model: %s", _ex_parameters.vision.model.c_str());
 
 
     M5_LOGI("tts type: %d", _ex_parameters.tts.type);

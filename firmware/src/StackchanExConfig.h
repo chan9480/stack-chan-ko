@@ -82,8 +82,14 @@ typedef struct ModuleLLMConf {
     int8_t txPin;
 } moduleLLM_s;
 
+typedef struct VisionConf {
+    String provider;
+    String model;
+} vision_s;
+
 typedef struct ExConfig {
     llm_s llm;
+    vision_s vision;
     tts_s tts;
     stt_s stt;
     wakeword_s wakeword;
@@ -98,11 +104,16 @@ class StackchanExConfig : public StackchanSystemConfig
     protected:
         bool USE_SERVO_ST;      //servo.txtの1行目のパラメータの格納先（このソフトでは未使用）。
         ex_config_s _ex_parameters;
+        String _vision_api_key;
 
 
     public:
         StackchanExConfig();
         ~StackchanExConfig();
+
+        void loadConfig(fs::FS& fs, const char *app_yaml_filename, uint32_t app_yaml_filesize=2048,
+                        const char* secret_yaml_filename = "/yaml/SC_SecConfig.yaml", uint32_t secret_yaml_filesize=2048,
+                        const char* basic_yaml_filename = "/yaml/SC_BasicConfig.yaml", uint32_t basic_yaml_filesize=2048);
 
         void loadExtendConfig(fs::FS& fs, const char *yaml_filename, uint32_t yaml_size) override;
         void setExtendSettings(DynamicJsonDocument doc) override;
@@ -110,6 +121,7 @@ class StackchanExConfig : public StackchanSystemConfig
 
         ex_config_s getExConfig() { return _ex_parameters; }
         void setExConfig(ex_config_s config) { _ex_parameters = config; } 
+        String getVisionAPIKey() { return _vision_api_key; }
 
         void basicConfigNotFoundCallback(void) override;
         void secretConfigNotFoundCallback(void) override;
