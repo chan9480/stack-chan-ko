@@ -136,6 +136,12 @@ bool pet_reaction_set_json(const String& json) {
 // Cooldown for the head-sensor pet reaction.
 static uint32_t g_lastPetMs = 0;
 static uint32_t g_lastSpeakMs = 0;
+// The face is drawn on the loop task, and MP3 playback from SD pauses drawing
+// (shared SPI bus). Playing the sound right away showed the new expression
+// only after the sound ended, so the sound is delayed until the eyes have
+// had a few frames.
+static const uint32_t PET_SFX_DELAY_MS = 350;
+static uint32_t g_petSfxAt = 0;
 
 // Run the happy "pet me" reaction now. Respects enabled + a 3s cooldown.
 // Called only from head_sensor_tick() (HEAD sensor).
@@ -158,9 +164,9 @@ bool pet_reaction_fire() {
     g_lastPetMs = now;
 
     Serial.println("[pet] reaction fired");
-    avatar.setExpression(Expression::Happy);
+    reaction_expression(Expression::Happy);
     gesture_play(Expression::Happy);
-    sfx_play_event("pet");       // optional SD sound effect bound to the "pet" event; skipped if missing/busy
+    g_petSfxAt = now + PET_SFX_DELAY_MS;   // "pet" sound after the face has changed (see pet_reaction_tick)
     idle_motion_hold(2500);
     idle_talk_note_activity();   // count as interaction
 
@@ -178,6 +184,13 @@ bool pet_reaction_fire() {
 void pet_reaction_init() {
     if (g_mux == NULL) g_mux = xSemaphoreCreateMutex();
     load_from_spiffs();
+}
+
+void pet_reaction_tick() {
+    if (g_petSfxAt != 0 && (int32_t)(millis() - g_petSfxAt) >= 0) {
+        g_petSfxAt = 0;
+        sfx_play_event("pet");   // optional SD sound bound to the "pet" event; skipped if missing/busy
+    }
 }
 
 int pet_reaction_sensitivity() {

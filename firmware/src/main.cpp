@@ -190,6 +190,13 @@ void servo(void *args)
     {
       tgtX = 0; tgtY = 0;
     }
+    else if(!idle_motion_enabled() && !idle_motion_held() &&
+            !(robot && robot->llm && robot->llm->isSpeaking()))
+    {
+      // "자동 움직임" off: keep the head still (front) while idle. A screen
+      // touch or a reaction (idle_motion_hold) and speech still move it.
+      tgtX = 0; tgtY = 0;
+    }
     else
     {
       avatar->getGaze(&gazeY, &gazeX);
@@ -742,7 +749,9 @@ void loop()
   // internal-I2C access (proximity LTR-553, IMU, backlight) stays serialized
   // with the framework and never races on the shared bus. Each is self-throttled.
   proximity_tick();
+  pet_reaction_tick(); // delayed "pet" sound (face first)
   body_shake_tick();   // body lifted / shaken (IMU) — separate from petting
+  reaction_expression_tick();   // return reaction faces to Neutral
   screen_touch_tick();
   head_sensor_tick();   // StackChan body HEAD sensor (Si12T) → pet reaction
   battery_reaction_tick();

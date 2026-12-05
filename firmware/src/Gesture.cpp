@@ -99,3 +99,35 @@ void gesture_play(Expression e) {
   Serial.printf("[gesture] play enqueue expression=%d\n", (int)e);
   xQueueOverwrite(gestureQueue, &e);
 }
+
+
+// ---- Reaction expression with automatic return to Neutral -----------------
+#include "Robot.h"
+extern m5avatar::Avatar avatar;
+
+static volatile bool     s_reactActive = false;
+static volatile int      s_reactExpr = 0;
+static volatile uint32_t s_reactUntil = 0;
+
+void reaction_expression(m5avatar::Expression e, uint32_t holdMs) {
+  avatar.setExpression(e);
+  if (e == m5avatar::Expression::Neutral) { s_reactActive = false; return; }
+  s_reactExpr = (int)e;
+  s_reactUntil = millis() + holdMs;
+  s_reactActive = true;
+}
+
+void reaction_expression_tick() {
+  if (!s_reactActive) return;
+  uint32_t now = millis();
+  // Keep the expression while speaking, then hold it 2 s more.
+  if (robot && robot->llm && robot->llm->isSpeaking()) {
+    if ((int32_t)(s_reactUntil - (now + 2000)) < 0) s_reactUntil = now + 2000;
+    return;
+  }
+  if ((int32_t)(now - s_reactUntil) < 0) return;
+  s_reactActive = false;
+  // Only undo our own expression; something else (idle motion, night mode)
+  // may have changed it since.
+  if ((int)avatar.getExpression() == s_reactExpr) avatar.setExpression(m5avatar::Expression::Neutral);
+}

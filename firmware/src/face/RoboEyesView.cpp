@@ -1,3 +1,4 @@
+#include "IdleMotion.h"
 #include <Arduino.h>
 #include <M5Unified.h>
 #include <SPIFFS.h>
@@ -125,11 +126,20 @@ static const float DOUBT_SQUINT = 0.45f;
 // m5avatar::Expression → RoboEyes 표정.
 // "기본값 리셋 후 적용" — SAD/DOUBT 는 per-eye 높이/위치/idle 조합으로 구성하므로,
 // 다른 표정으로 바뀔 때 반드시 기본값으로 되돌린다.
+// Eye wandering follows the web idle-motion settings ("자동 움직임" and
+// "시선 흔들기"). The head servo follows the eye position, so wandering eyes
+// would also keep moving the head when idle motion is off.
+static bool eyes_wander_allowed() { return idle_motion_gaze_wander(); }
+static void eyes_idle_default() {
+  if (eyes_wander_allowed()) g_eyes.setIdleMode(ON, 2, 2);
+  else { g_eyes.setIdleMode(OFF); g_eyes.setPosition(DEFAULT); }
+}
+
 void applyMood(int expr) {
   // ── reset to defaults ──
   g_eyes.setMood(DEFAULT);
   g_eyes.setHeight(EYE_H, EYE_H);
-  g_eyes.setIdleMode(ON, 2, 2);     // idle 켜짐 = 시선 다시 자유롭게 이동
+  eyes_idle_default();              // 설정에 따라 시선 이동 켜기/끄기
 
   // 감정별 눈 그라데이션 색 적용(현재색 갱신 → 다음 drawEyes 부터 반영)
   EyeGrad eg = g_eyeGrad[eyegrad_index(expr)];
@@ -212,6 +222,10 @@ void roboeyes_view_render() {
 
   // 수면/밤모드: 눈 감기(autoblink/idle off). "잘자"·시간기반 밤 모두 적용(night_mode_is_night).
   // 백라이트 어둑하게는 NightMode 가 이미 처리(M5.Display.setBrightness).
+  // Re-apply the mood (and thus eye wandering) when the idle setting changes.
+  { static bool lastWander = true; bool w = eyes_wander_allowed();
+    if (w != lastWander) { lastWander = w; g_lastExpr = -1; } }
+
   bool sleeping = night_mode_is_night();
   if (sleeping != g_sleeping) {
     g_sleeping = sleeping;
@@ -222,7 +236,7 @@ void roboeyes_view_render() {
       sfx_play_event("sleep");               // 취침 효과음(매핑 시)
     } else {
       g_eyes.setAutoblinker(ON, 3, 2);
-      g_eyes.setIdleMode(ON, 2, 2);
+      eyes_idle_default();
       g_eyes.open();                         // 깨어남
       g_lastExpr = -1;                       // 표정 재적용
       sfx_play_event("wake");                // 기상 효과음(매핑 시)

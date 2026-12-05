@@ -51,6 +51,14 @@ void idle_motion_hold(uint32_t ms) {
     if (until > g_holdUntil) g_holdUntil = until;
 }
 
+bool idle_motion_enabled() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.enabled; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_gaze_wander() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.enabled && g_cfg.gazeWander; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_held() { return (int32_t)(millis() - g_holdUntil) < 0; }
+
 static void clampConfig(IdleConfig& c) {
     if (c.minIntervalSec < 1)  c.minIntervalSec = 1;
     if (c.maxIntervalSec < c.minIntervalSec) c.maxIntervalSec = c.minIntervalSec;

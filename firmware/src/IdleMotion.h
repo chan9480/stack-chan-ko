@@ -22,5 +22,8 @@ bool   idle_motion_set_json(const String& json);  // apply + persist (served by 
 // Lets conversation / proximity code temporarily yield idle motion (e.g. while
 // speaking or reacting). millis() timestamp until which idle motion stays quiet.
 void   idle_motion_hold(uint32_t ms);
+bool   idle_motion_enabled();       // web "자동 움직임" switch
+bool   idle_motion_gaze_wander();   // web "시선 흔들기" switch
+bool   idle_motion_held();          // a reaction/touch asked to keep the current gaze
 
 #endif  // _IDLE_MOTION_H

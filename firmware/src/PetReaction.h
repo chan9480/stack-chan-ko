@@ -15,6 +15,7 @@
 void   pet_reaction_init();
 bool   pet_reaction_fire();          // run the happy reaction now (head sensor only);
                                      // respects enabled + cooldown. Returns true if it fired.
+void   pet_reaction_tick();          // poll from loop(): plays the delayed "pet" sound
 int    pet_reaction_sensitivity();   // 1..10, for the head sensor level
 String pet_reaction_get_json();
 bool   pet_reaction_set_json(const String& json);

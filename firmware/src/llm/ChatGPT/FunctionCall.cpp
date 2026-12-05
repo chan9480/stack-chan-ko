@@ -476,7 +476,8 @@ String FunctionCall::set_avatar_expression(const char* expression){
     return "Unknown avatar expression: " + expressionName;
   }
 
-  avatar.setExpression(avatarExpression);
+  // Lasts through the reply, then returns to Neutral (see reaction_expression).
+  reaction_expression(avatarExpression, 2500);
   gesture_play(avatarExpression);
   return "Avatar expression set to " + expressionName + ".";
 }

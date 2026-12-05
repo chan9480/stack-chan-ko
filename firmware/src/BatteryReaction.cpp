@@ -122,7 +122,7 @@ void battery_reaction_tick() {
     if (prevCharging == 0 && charging) {
         sfx_play_event("charge");
         if (g_chargeReact && !is_speaking()) {
-            avatar.setExpression(Expression::Happy);
+            reaction_expression(Expression::Happy);
             gesture_play(Expression::Happy);
             idle_motion_hold(2500);
             idle_talk_note_activity();
@@ -138,7 +138,7 @@ void battery_reaction_tick() {
             lastLowMs = now;
             sfx_play_event("low");
             if (g_lowReact && !is_speaking()) {
-                avatar.setExpression(Expression::Sad);
+                reaction_expression(Expression::Sad);
                 gesture_play(Expression::Sad);
                 idle_motion_hold(2500);
                 speak(g_lowPrompt);

@@ -36,6 +36,7 @@ struct ShakeConfig {
 static ShakeConfig g_cfg;
 static SemaphoreHandle_t g_mux = NULL;
 static bool g_detected = false;
+static uint32_t g_shakeSfxAt = 0;
 
 static void lock()   { if (g_mux) xSemaphoreTake(g_mux, portMAX_DELAY); }
 static void unlock() { if (g_mux) xSemaphoreGive(g_mux); }
@@ -170,9 +171,9 @@ static bool shake_fire() {
     lastFireMs = now;
 
     Serial.println("[shake] reaction fired");
-    avatar.setExpression(Expression::Doubt);   // "어?" surprised look
+    reaction_expression(Expression::Doubt);   // "어?" surprised look, back to Neutral after
     gesture_play(Expression::Doubt);
-    sfx_play_event("shake");    // optional SD sound bound to the "shake" event
+    g_shakeSfxAt = now + 350;   // sound after the face has changed (MP3 playback pauses drawing)
     idle_motion_hold(2500);
     idle_talk_note_activity();
 
@@ -188,6 +189,10 @@ static bool shake_fire() {
 }
 
 void body_shake_tick() {
+    if (g_shakeSfxAt != 0 && (int32_t)(millis() - g_shakeSfxAt) >= 0) {
+        g_shakeSfxAt = 0;
+        sfx_play_event("shake");   // optional SD sound bound to the "shake" event
+    }
     if (!g_detected) return;
     if (camera_is_busy()) return;   // camera owns the internal I2C during capture
 
