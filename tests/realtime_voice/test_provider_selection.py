@@ -52,6 +52,12 @@ class RealtimeProviderContractTests(unittest.TestCase):
         self.assertIn('response["id"] = callId;', source)
         self.assertNotIn('functionCalls"][0]["args"].as<String()', source)
 
+    def test_gemini_audio_declares_pcm_sample_rate_and_turn_silence(self):
+        source = (ROOT / "firmware/src/llm/Gemini/GeminiLive.cpp").read_text()
+        self.assertIn("audio/pcm;rate=16000", source)
+        self.assertIn('"disabled\\": false', source)
+        self.assertIn('"silenceDurationMs\\": 800', source)
+
 
 if __name__ == "__main__":
     unittest.main()

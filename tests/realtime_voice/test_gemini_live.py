@@ -93,6 +93,13 @@ def open_live_session(api_key, model):
         "setup": {
             "model": "models/" + model,
             "generationConfig": {"responseModalities": ["AUDIO"]},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "disabled": False,
+                    "prefixPaddingMs": 200,
+                    "silenceDurationMs": 800,
+                }
+            },
             "tools": [{"functionDeclarations": []}, {"googleSearch": {}}],
             "systemInstruction": {
                 "parts": [{"text": "You are an AI robot named Stack-chan. Please speak in Japanese."}],
@@ -109,7 +116,9 @@ def open_live_session(api_key, model):
                 send_frame(sock, 10, payload)
             elif opcode == 8:
                 raise AssertionError("Gemini Live closed before setup completed")
-            elif opcode == 1:
+            elif opcode in (1, 2):
+                # The Live endpoint can deliver JSON messages in either text
+                # or binary WebSocket frames; firmware handles both.
                 message = json.loads(payload.decode("utf-8"))
                 if "setupComplete" in message:
                     return

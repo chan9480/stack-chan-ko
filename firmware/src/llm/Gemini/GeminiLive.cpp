@@ -34,6 +34,13 @@ static const char session_update[] =
               // というエラーが返ってくる。Googleに対してissueは投げられている模様 (https://github.com/livekit/agents/issues/4423)
 #endif
             "},"
+            "\"realtimeInputConfig\": {"
+              "\"automaticActivityDetection\": {"
+                "\"disabled\": false,"
+                "\"prefixPaddingMs\": 200,"
+                "\"silenceDurationMs\": 800"
+              "}"
+            "},"
             "\"tools\": ["
               "{\"functionDeclarations\": []},"
               "{\"googleSearch\": {}}"
@@ -50,7 +57,7 @@ static const char input_audio_append[] =
           "\"realtimeInput\": {"
             "\"audio\":{"
               "\"data\": \"REPLACE_TO_AUDIO_BASE64\","
-              "\"mime_type\": \"audio/pcm\""
+              "\"mimeType\": \"audio/pcm;rate=16000\""
             "}"
           "}"
         "}";
