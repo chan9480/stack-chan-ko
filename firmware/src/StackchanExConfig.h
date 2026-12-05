@@ -51,6 +51,7 @@
 
 typedef struct LLMConf {
     int type;
+    String provider;
     String model = "";
     int nMcpServers;
     mcp_server_s mcpServer[LLM_N_MCP_SERVERS_MAX];

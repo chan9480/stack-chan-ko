@@ -75,7 +75,7 @@ wifi:
 
 apikey:
   stt: "********"       # ApiKey of SpeechToText Service (OpenAI Whisper/ Google Cloud STT )
-  aiservice: "********" # ApiKey of AIService (OpenAI ChatGPT)
+  aiservice: "********" # Voice API key (OpenAI Realtime or Gemini Live)
   vision: ""            # Optional camera-vision API key; set a Google AI Studio key for Gemini
   tts: "********"       # ApiKey of TextToSpeech Service (VoiceVox / ElevenLabs/ OpenAI )
 ```

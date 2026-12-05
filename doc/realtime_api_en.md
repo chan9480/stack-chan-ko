@@ -25,7 +25,7 @@ To enable the Realtime API, do the following:
 SD card folder：/yaml  
 File name：SC_SecConfig.yaml
 
-Set the Wi-Fi password and the Open AI API key (aiservice). STT and TTS are not used, so no settings are required.
+Set the Wi-Fi password and the selected realtime voice provider's key in `apikey.aiservice`. STT and TTS are not used for native realtime audio.
 
 ```yaml
 wifi:
@@ -34,7 +34,7 @@ wifi:
 
 apikey:
   stt: "********"       # ApiKey of SpeechToText Service (OpenAI Whisper/ Google Cloud STT 何れかのキー)
-  aiservice: "********" # ApiKey of AIService (OpenAI ChatGPT / Gemini)
+  aiservice: "********" # Voice provider key (OpenAI Realtime or Gemini Live)
   tts: "********"       # ApiKey of TextToSpeech Service (VoiceVox / ElevenLabs / OpenAI 何れかのキー)
 ```
 
@@ -42,15 +42,18 @@ apikey:
 SD card folder：/app/AiStackChanEx  
 File name：SC_ExConfig.yaml
 
-Select "0:ChatGPT" or "3:Gemini" as the LLM.  
+Select the realtime voice provider with `llm.provider`: `openai` or `gemini`. Existing configs can keep using `llm.type: 0` for OpenAI or `llm.type: 3` for Gemini Live.
 Set enableMemory=true to enable long-term memory (recording summaries in SPIFFS).  
 For details about long-term memory, see 3. Personalization in [Basic Usage](basic_usage_en.md).
 
 ```yaml
 llm:
-  type: 0               # 0:ChatGPT  1:ModuleLLM  2:ModuleLLM(Function Calling)  3:Gemini
+  type: 0               # Backward-compatible selection
+  provider: "gemini"    # openai or gemini
   enableMemory: true    # true to enable long-term memory
 ```
+
+For Gemini Live voice, put the Google AI Studio Gemini API key in `apikey.aiservice`. `apikey.vision` is a separate camera-analysis setting. Future realtime providers can be added as independent implementations registered in the realtime LLM factory.
 
 ### YAML③ (Servo)
 SD card folder：/yaml  

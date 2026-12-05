@@ -46,6 +46,12 @@ Notes on FW design, etc.
 - Each provider supplies its own root CA to the shared HTTPS helper, which validates TLS before sending the API key.
 - Realtime voice API selection remains independent. Gemini camera analysis uses the Gemini Developer API `generateContent` endpoint and does not change Gemini Live voice behavior.
 
+## Realtime Voice Providers
+
+- `llm.provider` selects the realtime voice implementation (`openai` or `gemini`). If absent, legacy `llm.type` values 0 and 3 continue selecting OpenAI Realtime and Gemini Live.
+- Both implementations receive the voice API key through `apikey.aiservice`; Gemini Live does not read `apikey.vision`.
+- `RealtimeLLMFactory` owns provider construction. A future Grok Live implementation can be added without changing `Robot::initRtLLM` or the shared audio lifecycle.
+
 ### Avatar Expression
 
 Realtime API ビルドでは、Function Calling により AI が会話中の感情に合わせて Avatar の表情を変更できる。

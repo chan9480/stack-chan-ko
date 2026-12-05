@@ -37,7 +37,7 @@ wifi:
 
 apikey:
   stt: "********"       # ApiKey of SpeechToText Service (OpenAI Whisper/ Google Cloud STT 何れかのキー)
-  aiservice: "********" # ApiKey of AIService (OpenAI ChatGPT / Gemini)
+  aiservice: "********" # 선택한 음성 provider 키 (OpenAI Realtime / Gemini Live)
   tts: "********"       # ApiKey of TextToSpeech Service (VoiceVox / ElevenLabs / OpenAI 何れかのキー)
 ```
 
@@ -45,15 +45,18 @@ apikey:
 SDカードフォルダ：/app/AiStackChanEx  
 ファイル名：SC_ExConfig.yaml
 
-LLMとして「0:ChatGPT」または「3:Gemini」を選択します。  
+Realtime音声providerを `llm.provider` で選択します。OpenAI Realtimeは `openai`、Google AI Studioの音声対話は `gemini` を指定してください。旧設定では `llm.type: 0` がOpenAI、`llm.type: 3` がGemini Liveとして引き続き利用できます。
 enableMemory=true にすると長期記憶（SPIFFSに要約を記録）が有効になります。  
 長期記憶に関する詳細は[基本的な使用方法](basic_usage.md)の 3.パーソナライズ を参照ください。
 
 ```yaml
 llm:
-  type: 0               # 0:ChatGPT  1:ModuleLLM  2:ModuleLLM(Function Calling)  3:Gemini
+  type: 0               # 既存設定との互換用
+  provider: "gemini"    # openai または gemini
   enableMemory: true    # true で長期記憶を有効化
 ```
+
+`SC_SecConfig.yaml` の `apikey.aiservice` には、選択した音声providerのAPIキーを設定します。Geminiの音声会話にはGoogle AI StudioのGemini APIキーをここに設定してください。`apikey.vision`はカメラ分析用の別設定です。新しいproviderは独立クラスとして追加し、Realtime LLM factoryに登録します。
 
 ### YAMLの設定③ (サーボ)
 SDカードフォルダ：/yaml  

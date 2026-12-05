@@ -2,6 +2,7 @@
 #include "share/SDUtil.h"
 
 StackchanExConfig::StackchanExConfig() {
+    _ex_parameters.llm.provider = "";
     _ex_parameters.vision.provider = "openai";
     _ex_parameters.vision.model = "";
 };
@@ -136,6 +137,7 @@ void StackchanExConfig::extendConfigNotFoundCallback(void)
 void StackchanExConfig::setExtendSettings(DynamicJsonDocument doc)
 {
     _ex_parameters.llm.type         = doc["llm"]["type"].as<int>();
+    _ex_parameters.llm.provider     = doc["llm"]["provider"] | "";
     _ex_parameters.llm.model        = doc["llm"]["model"].as<String>();
     _ex_parameters.llm.nMcpServers  = doc["llm"]["mcpServers"].size();
     for(int i=0; i<_ex_parameters.llm.nMcpServers; i++){
@@ -169,6 +171,7 @@ void StackchanExConfig::setExtendSettings(DynamicJsonDocument doc)
 void StackchanExConfig::printExtParameters(void)
 {
     M5_LOGI("llm type: %d", _ex_parameters.llm.type);
+    M5_LOGI("llm provider: %s", _ex_parameters.llm.provider.c_str());
     M5_LOGI("llm model: %s", _ex_parameters.llm.model.c_str());
     M5_LOGI("llm nMcpServers: %d", _ex_parameters.llm.nMcpServers);
     for(int i=0; i<_ex_parameters.llm.nMcpServers; i++){

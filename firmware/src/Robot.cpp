@@ -11,8 +11,7 @@
 #include "driver/ModuleLLM.h"
 #include "llm/LLMBase.h"
 #include "llm/ChatGPT/ChatGPT.h"
-#include "llm/ChatGPT/RealtimeChatGPT.h"
-#include "llm/Gemini/GeminiLive.h"
+#include "llm/RealtimeLLMFactory.h"
 #include "llm/ModuleLLM/ChatModuleLLM.h"
 #include "llm/ModuleLLMFncl/ChatModuleLLMFncl.h"
 #include "Avatar.h"
@@ -165,16 +164,15 @@ void Robot::initRtLLM(StackchanExConfig& config){
   llm_param.api_key = api_key->ai_service;
   llm_param.llm_conf = config.getExConfig().llm;
 
-  switch(llm_type){
-  case LLM_TYPE_CHATGPT:
-    llm = new RealtimeChatGPT(llm_param);
-    break;
-  case LLM_TYPE_GEMINI:
-    llm = new GeminiLive(llm_param);
-    break;
-  default:
-    Serial.printf("Error: undefined LLM type %d\n", llm_type);
-    llm = nullptr;
+  String provider = config.getExConfig().llm.provider;
+  if (provider.length() == 0) {
+    if (llm_type == LLM_TYPE_CHATGPT) provider = "openai";
+    else if (llm_type == LLM_TYPE_GEMINI) provider = "gemini";
+  }
+
+  llm = createRealtimeLLMProvider(provider, llm_param);
+  if (llm == nullptr) {
+    Serial.printf("Error: unsupported realtime LLM provider '%s'\n", provider.c_str());
   }
 #endif
 }
