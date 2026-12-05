@@ -55,19 +55,6 @@ static const char input_audio_append[] =
           "}"
         "}";
 
-// for function calling
-//
-static const char function_response[] =
-        "{"
-            "\"tool_response\": {"
-              "\"function_responses\": [{"
-                "\"name\": \"REPLACE_TO_TOOL_NAME\","
-                "\"response\": {\"result\":\"REPLACE_TO_OUTPUT\"},"
-                "\"id\": \"REPLACE_TO_CALL_ID\""
-              "}]"
-            "}"
-        "}";
-
 // for debug (音声の代わりにテキストのプロンプトを入力する)
 //
 static const char input_text[] =
@@ -241,20 +228,30 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 #endif
             else if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
+                JsonArray calls = p_this->msgDoc["toolCall"]["functionCalls"].as<JsonArray>();
+                SpiRamJsonDocument toolResponseDoc(4096);
+                JsonArray responses = toolResponseDoc["toolResponse"]["functionResponses"].to<JsonArray>();
 
-                String name = p_this->msgDoc["toolCall"]["functionCalls"][0]["name"].as<String>();
-                String args = p_this->msgDoc["toolCall"]["functionCalls"][0]["args"].as<String>();
-                String call_id = p_this->msgDoc["toolCall"]["functionCalls"][0]["id"].as<String>();
-                Serial.printf("name: %s, args: %s, id: %s\n", name.c_str(), args.c_str(), call_id.c_str());
+                // Gemini Live supplies args as a JSON object and may batch
+                // multiple calls. Serialize each argument object and answer
+                // every call with its matching id and name.
+                for (JsonObject call : calls) {
+                    String name = call["name"].as<String>();
+                    String args;
+                    serializeJson(call["args"], args);
+                    String callId = call["id"].as<String>();
+                    Serial.printf("[WSc] function call: %s id=%s\n", name.c_str(), callId.c_str());
 
-                String response = p_this->fnCall->exec_calledFunc(name.c_str(), args.c_str());
-                response.replace("\"", "\\\"");     //JSON内の文字列を囲む"にエスケープ(\)を付ける
+                    String result = p_this->fnCall->exec_calledFunc(name.c_str(), args.c_str());
+                    JsonObject response = responses.add<JsonObject>();
+                    response["name"] = name;
+                    response["id"] = callId;
+                    response["response"]["result"] = result;
+                }
 
-                String json(function_response);
-                json.replace("REPLACE_TO_TOOL_NAME", name.c_str());
-                json.replace("REPLACE_TO_CALL_ID", call_id.c_str());
-                json.replace("REPLACE_TO_OUTPUT", response.c_str());
-                Serial.printf("[WSc] function output: %s\n", json.c_str());
+                String json;
+                serializeJson(toolResponseDoc, json);
+                Serial.printf("[WSc] function response: %s\n", json.c_str());
                 p_this->webSocket.sendTXT(json);
             }
             else if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull()){

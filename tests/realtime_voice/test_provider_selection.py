@@ -44,6 +44,14 @@ class RealtimeProviderContractTests(unittest.TestCase):
         self.assertIn("virtual void endRealtimeInputStream();", gemini_header)
         self.assertIn("audioStreamEnd", gemini)
 
+    def test_gemini_tool_calls_serialize_object_args_and_reply_to_all_calls(self):
+        source = (ROOT / "firmware/src/llm/Gemini/GeminiLive.cpp").read_text()
+        self.assertIn("for (JsonObject call : calls)", source)
+        self.assertIn('serializeJson(call["args"], args);', source)
+        self.assertIn('response["name"] = name;', source)
+        self.assertIn('response["id"] = callId;', source)
+        self.assertNotIn('functionCalls"][0]["args"].as<String()', source)
+
 
 if __name__ == "__main__":
     unittest.main()
