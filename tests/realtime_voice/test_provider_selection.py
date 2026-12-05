@@ -54,9 +54,14 @@ class RealtimeProviderContractTests(unittest.TestCase):
 
     def test_gemini_audio_declares_pcm_sample_rate_and_turn_silence(self):
         source = (ROOT / "firmware/src/llm/Gemini/GeminiLive.cpp").read_text()
+        base = (ROOT / "firmware/src/llm/RealtimeLLMBase.h").read_text()
+        live_test = (ROOT / "tests/realtime_voice/test_gemini_live.py").read_text()
         self.assertIn("audio/pcm;rate=16000", source)
         self.assertIn('"disabled\\": false', source)
         self.assertIn('"silenceDurationMs\\": 800', source)
+        self.assertIn("#define RT_REC_LENGTH       (2000)", base)
+        self.assertIn('ROBOT_PCM_MIME_TYPE = "audio/pcm;rate=16000"', live_test)
+        self.assertIn("ROBOT_PCM_SAMPLES_PER_CHUNK = 2000", live_test)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,28 @@ HOST = "generativelanguage.googleapis.com"
 PATH = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
+ROBOT_PCM_RATE = 16000
+ROBOT_PCM_SAMPLES_PER_CHUNK = 2000
+ROBOT_PCM_CHUNK_BYTES = ROBOT_PCM_SAMPLES_PER_CHUNK * 2
+ROBOT_PCM_MIME_TYPE = "audio/pcm;rate=16000"
+
+
+def robot_audio_message(pcm_chunk):
+    """Build one audio message with the same format as GeminiLive.cpp."""
+    if len(pcm_chunk) != ROBOT_PCM_CHUNK_BYTES:
+        raise ValueError("robot audio chunks must contain 2000 PCM16 samples")
+    return {
+        "realtimeInput": {
+            "audio": {
+                "data": base64.b64encode(pcm_chunk).decode("ascii"),
+                "mimeType": ROBOT_PCM_MIME_TYPE,
+            }
+        }
+    }
+
+
+def send_robot_audio_chunk(sock, pcm_chunk):
+    send_frame(sock, 1, json.dumps(robot_audio_message(pcm_chunk)).encode("utf-8"))
 
 
 def recv_exact(sock, size):
@@ -121,24 +143,57 @@ def open_live_session(api_key, model):
                 # or binary WebSocket frames; firmware handles both.
                 message = json.loads(payload.decode("utf-8"))
                 if "setupComplete" in message:
-                    return
+                    return sock
                 if "error" in message:
                     error = message["error"]
                     raise AssertionError("Gemini Live setup failed: " + str(error.get("message", error)))
         raise AssertionError("Gemini Live did not send setupComplete within 30 seconds")
-    finally:
-        try:
-            send_frame(sock, 8, b"")
-        except OSError:
-            pass
+    except Exception:
         sock.close()
+        raise
+
+
+def close_live_session(sock):
+    try:
+        send_frame(sock, 8, b"")
+    except OSError:
+        pass
+    sock.close()
 
 
 class GeminiLiveIntegrationTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("GEMINI_API_KEY"), "Set GEMINI_API_KEY to run the Gemini Live voice check")
-    def test_gemini_live_accepts_key_and_completes_voice_setup(self):
+    def test_gemini_live_accepts_robot_format_audio_and_end_signal(self):
         model = os.environ.get("GEMINI_LIVE_MODEL", DEFAULT_MODEL)
-        open_live_session(os.environ["GEMINI_API_KEY"], model)
+        sock = open_live_session(os.environ["GEMINI_API_KEY"], model)
+        # Stack-chan sends 2000 mono PCM16 samples (125 ms) per 16 kHz chunk.
+        # Quiet PCM exercises the exact payload shape without recording a person.
+        pcm_chunk = b"\x00\x00" * ROBOT_PCM_SAMPLES_PER_CHUNK
+        try:
+            for _ in range(4):
+                send_robot_audio_chunk(sock, pcm_chunk)
+                time.sleep(0.125)
+            end_message = {"realtimeInput": {"audioStreamEnd": True}}
+            send_frame(sock, 1, json.dumps(end_message).encode("utf-8"))
+
+            # Silence does not have to produce a model answer. It must be accepted
+            # as realtime PCM without a protocol error or server-side disconnect.
+            sock.settimeout(5)
+            try:
+                while True:
+                    opcode, payload = receive_frame(sock)
+                    if opcode == 9:
+                        send_frame(sock, 10, payload)
+                    elif opcode == 8:
+                        self.fail("Gemini Live closed after robot-format PCM input")
+                    elif opcode in (1, 2):
+                        message = json.loads(payload.decode("utf-8"))
+                        if "error" in message:
+                            self.fail("Gemini Live rejected robot-format PCM input")
+            except socket.timeout:
+                pass
+        finally:
+            close_live_session(sock)
 
 
 if __name__ == "__main__":
