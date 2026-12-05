@@ -17,6 +17,7 @@
 #include "Scheduler.h"
 #include "StackchanExConfig.h" 
 #include "share/SDUtil.h"
+#include "share/SdBus.h"
 #include "MCPClient.h"
 #include "llm/LLMBase.h"
 #include "Gesture.h"
@@ -874,13 +875,22 @@ static String& nexusive_key() {
   static String key;
   static bool loaded = false;
   if (loaded) return key;
-  loaded = true;
+  // This runs on the background data-refresh task while the face is drawn on the
+  // shared LCD/SD SPI bus. Without the bus lock the read can fail and return an
+  // empty body, and YAMLDuino crashes on an empty document.
+  sd_bus_lock();
   File f = SD.open("/yaml/SC_SecConfig.yaml", "r");
-  if (!f) return key;
-  String body = f.readString();
-  f.close();
+  String body;
+  if (f) {
+    body = f.readString();
+    f.close();
+  }
+  sd_bus_unlock();
+  body.trim();
+  if (body.length() == 0) return key;   // retry on the next refresh
   DynamicJsonDocument doc(8192);
   if (deserializeYml(doc, body.c_str())) return key;
+  loaded = true;
   const char* k = doc["apikey"]["nexusive"] | "";
   key = String(k);
   return key;

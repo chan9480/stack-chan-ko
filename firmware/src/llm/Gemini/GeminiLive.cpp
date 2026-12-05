@@ -21,13 +21,19 @@
 using namespace m5avatar;
 extern Avatar avatar;
 
+// Silence from the server while a reply is expected or playing (ms).
+static const uint32_t GEMINI_RESPONSE_TIMEOUT_MS = 30000;
+
 static const char session_update[] =
         "{"
           "\"setup\": {"
             "\"model\": \"models/gemini-2.5-flash-native-audio-preview-12-2025\","
             "\"generationConfig\": {"
 #ifndef REALTIME_API_WITH_TTS
-              "\"responseModalities\": [\"AUDIO\"]"
+              "\"responseModalities\": [\"AUDIO\"],"
+              // The native-audio model thinks before every reply by default,
+              // which delays short reactions (pet, touch, idle talk).
+              "\"thinkingConfig\": {\"thinkingBudget\": 0}"
 #else
               "\"responseModalities\": [\"TEXT\"]"
               // 2026.2.5現在、出力形式をテキストに設定すると Code: 1007 (Cannot extract voices from a non-audio request.)
@@ -41,6 +47,11 @@ static const char session_update[] =
                 "\"silenceDurationMs\": 800"
               "}"
             "},"
+            // Live connections are closed by the server after a few minutes and
+            // audio sessions are length-limited. Compression lifts the session
+            // length limit; resumption keeps the context across reconnects.
+            "\"contextWindowCompression\": {\"slidingWindow\": {}},"
+            "\"sessionResumption\": {},"
             "\"tools\": ["
               "{\"functionDeclarations\": []},"
               "{\"googleSearch\": {}}"
@@ -88,6 +99,16 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 		case WStype_DISCONNECTED:
 			Serial.printf("[WSc] Disconnected!\n");
 
+      // A connection that closes before setupComplete may have been rejected
+      // because of a stale resumption handle; start the next one fresh.
+      if (!p_this->setupDone && p_this->resumeHandle.length() > 0) {
+        Serial.println("[Gemini] closed before setup; dropping resumption handle");
+        p_this->resumeHandle = "";
+      }
+      p_this->setupDone = false;
+      p_this->goAwayPending = false;
+      p_this->lastServerMsgMs = 0;
+
       // Gemini Liveは応答の音声が長くなると途中でDisconnectすることがあるため、ストリーミング再生の終了処理を行う。
       // ※Disconnectの原因究明までの暫定処置
       if(p_this->speaking == true){
@@ -125,6 +146,11 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 sessionUpdateDoc["setup"]["systemInstruction"]["parts"][0]["text"] = p_this->role;
                 sessionUpdateDoc["setup"]["systemInstruction"]["parts"][1]["text"] = p_this->systemRole;
                 sessionUpdateDoc["setup"]["systemInstruction"]["parts"][2]["text"] = p_this->userInfo;
+
+                if (p_this->resumeHandle.length() > 0) {
+                    sessionUpdateDoc["setup"]["sessionResumption"]["handle"] = p_this->resumeHandle;
+                    Serial.println("[Gemini] resuming previous session");
+                }
 
                 // MCP tools listをfunctionとして挿入
                 //
@@ -169,20 +195,30 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 			break;
 		case WStype_TEXT:
 		case WStype_BIN:
-			if (type == WStype_TEXT) Serial.printf("[WSc] get text: %s\n", payload);
-			else Serial.printf("[WSc] get binary length: %u\n", length);
-			//p_this->hexdump(payload, length);
-            //Serial.printf("[WSc] get binary: %s\n", payload);
+			// No per-frame logging: audio arrives as many frames per second and
+			// USB-CDC writes on this task make playback choppy (same as OpenAI side).
 
-            error = deserializeJson(p_this->msgDoc, payload);
+            error = deserializeJson(p_this->msgDoc, (const char*)payload, length);
             if (error) {
                 Serial.printf("WebSocket Event: JSON deserialization error %d\n", error.code());
+                break;
             }
+            if (p_this->lastServerMsgMs != 0) p_this->lastServerMsgMs = millis();
 
-            if(!p_this->msgDoc["setupComplete"].isNull()){
+            if(!p_this->msgDoc["sessionResumptionUpdate"].isNull()){
+                if (p_this->msgDoc["sessionResumptionUpdate"]["resumable"] | false) {
+                    const char* handle = p_this->msgDoc["sessionResumptionUpdate"]["newHandle"] | "";
+                    if (handle[0] != '\0') p_this->resumeHandle = handle;
+                }
+            }
+            else if(!p_this->msgDoc["goAway"].isNull()){
+                Serial.printf("[Gemini] goAway (timeLeft=%s)\n", p_this->msgDoc["goAway"]["timeLeft"] | "?");
+                p_this->goAwayPending = true;
+            }
+            else if(!p_this->msgDoc["setupComplete"].isNull()){
                 Serial.printf("[WSc] setupComplete\n");
-                //Serial.printf("[WSc] payload: %s\n", payload);
-                avatar.setSpeechText("Please touch");
+                p_this->setupDone = true;
+                avatar.setSpeechText("터치해서 시작");
 
 #if 0   // for debug (音声の代わりにテキストのプロンプトを入力する)
                 String text_base64;
@@ -207,6 +243,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                     M5.Speaker.begin();
                     p_this->speaking = true;
                   }
+                  if (p_this->lastServerMsgMs == 0) p_this->lastServerMsgMs = millis();   // arm watchdog
                   delta = part["inlineData"]["data"].as<String>();
                   p_this->streamAudioDelta(delta);
                 }
@@ -245,18 +282,24 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
               }
               if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull()){
                 Serial.printf("[WSc] turnComplete: %s\n", payload);
+                p_this->lastServerMsgMs = 0;   // disarm watchdog
 
 #ifndef REALTIME_API_WITH_TTS
-                while (M5.Speaker.isPlaying()) { vTaskDelay(1); }
-                M5.Speaker.end();
-                M5.Mic.begin();
-                exitMutexAudio();
-                p_this->startRealtimeRecord();
+                // Only undo the mic→speaker handoff if this turn made one. A turn
+                // with no audio (tool-only reply, noise) left the mic running and
+                // never took mutexAudio.
+                if (p_this->speaking) {
+                  while (M5.Speaker.isPlaying()) { vTaskDelay(1); }
+                  M5.Speaker.end();
+                  M5.Mic.begin();
+                  exitMutexAudio();
+                  p_this->startRealtimeRecord();
 
-                for(int i=0; i<2; i++){
-                    memset(p_this->audioBuf[i], 0, 100 * 1024);
+                  for(int i=0; i<2; i++){
+                      memset(p_this->audioBuf[i], 0, 100 * 1024);
+                  }
+                  p_this->speaking = false;
                 }
-                p_this->speaking = false;
 #else
                 p_this->response_done = true;
 #endif
@@ -377,7 +420,39 @@ void GeminiLive::pushUserText(const String& text)
 
 void GeminiLive::onWebSocketTick()
 {
-  if (!hasPendingProactive || !webSocket.isConnected() || speaking) return;
+  // (0) Persona switch: drop the session so the next setup carries the new role.
+  // The resumption handle would restore the old system instruction, so clear it.
+  if (reconnectRequest) {
+    reconnectRequest = false;
+    resumeHandle = "";
+    lastServerMsgMs = 0;
+    Serial.println("[persona] reconnecting to apply new persona");
+    webSocket.disconnect();
+    return;
+  }
+
+  // (1) Response watchdog. If a reply stops mid-way or a proactive prompt never
+  // gets one, `speaking` would stay true with the mic off and mutexAudio held,
+  // which silences every later reaction. Reconnect; the DISCONNECTED handler
+  // restores the mic.
+  if (lastServerMsgMs != 0 && (millis() - lastServerMsgMs) > GEMINI_RESPONSE_TIMEOUT_MS) {
+    Serial.printf("[wdt] Gemini no response for %ums — reconnect\n", (unsigned)(millis() - lastServerMsgMs));
+    lastServerMsgMs = 0;
+    webSocket.disconnect();
+    return;
+  }
+
+  // (2) The server announced it will close this connection. Reconnect between
+  // turns (with the resumption handle) instead of being cut off mid-reply.
+  if (goAwayPending && !speaking && !realtime_recording) {
+    goAwayPending = false;
+    Serial.println("[Gemini] reconnecting after goAway");
+    webSocket.disconnect();
+    return;
+  }
+
+  // (3) Drain a queued proactive prompt once the session is ready.
+  if (!hasPendingProactive || !webSocket.isConnected() || !setupDone || speaking) return;
 
   // Stop capture first. RealtimeLLMBase::webSocketProcess sends audioStreamEnd
   // after this hook; wait for the next tick before sending clientContent.
@@ -410,8 +485,14 @@ void GeminiLive::onWebSocketTick()
   M5.Speaker.begin();
 #endif
   speaking = true;
+  lastServerMsgMs = millis();   // arm watchdog until the reply's turnComplete
   webSocket.sendTXT(json);
   Serial.printf("[Gemini] proactive sent: %s\n", text.c_str());
+}
+
+void GeminiLive::requestReconnect()
+{
+  reconnectRequest = true;
 }
 
 #endif  //REALTIME_API

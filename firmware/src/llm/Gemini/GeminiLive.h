@@ -30,6 +30,14 @@ public:   //本当はprivateにしたいところだがコールバック関数�
     String pendingProactiveText;
     volatile bool hasPendingProactive = false;
 
+    // Session state. All of these are read and written on the WebSocket task
+    // except reconnectRequest, which any task may set.
+    volatile bool reconnectRequest = false;   // persona switch → fresh session
+    bool setupDone = false;                   // setupComplete received on this connection
+    bool goAwayPending = false;               // server announced the connection will close
+    String resumeHandle;                      // latest resumable sessionResumption handle
+    uint32_t lastServerMsgMs = 0;             // last server message while waiting/speaking
+
 public:
     GeminiLive(llm_param_t param);
 
@@ -39,6 +47,7 @@ public:
     virtual void load_role();
     void pushUserText(const String& text) override;
     void onWebSocketTick() override;
+    void requestReconnect() override;
 };
 
 

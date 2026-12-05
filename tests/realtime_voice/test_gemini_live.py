@@ -124,7 +124,10 @@ def open_live_session(api_key, model):
     setup = {
         "setup": {
             "model": "models/" + model,
-            "generationConfig": {"responseModalities": ["AUDIO"]},
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
             "realtimeInputConfig": {
                 "automaticActivityDetection": {
                     "disabled": False,
@@ -132,6 +135,8 @@ def open_live_session(api_key, model):
                     "silenceDurationMs": 800,
                 }
             },
+            "contextWindowCompression": {"slidingWindow": {}},
+            "sessionResumption": {},
             "tools": [{"functionDeclarations": []}, {"googleSearch": {}}],
             "systemInstruction": {
                 "parts": [{"text": "You are an AI robot named Stack-chan. Please speak in Japanese."}],
