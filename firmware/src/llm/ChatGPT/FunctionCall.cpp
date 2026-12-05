@@ -61,7 +61,7 @@ const String json_Functions =
 #if defined(REALTIME_API)
   "{"
     "\"name\": \"set_avatar_expression\","
-    "\"description\": \"Change Stack-chan's facial expression. CALL THIS TOOL FREQUENTLY — every time the emotional tone of the conversation shifts (joy, sadness, anger, doubt, sleepiness, calm). Calling this often is REQUIRED and expected; not calling it makes the robot feel lifeless. Each call is silent visual feedback: never speak the expression value (neutral/happy/angry/sad/doubt/sleepy) aloud, and never mention this tool or the function call in your spoken or transcribed response. The user sees the expression change visually, never hears it.\","
+    "\"description\": \"Change Stack-chan's facial expression. CALL THIS TOOL FREQUENTLY — every time the emotional tone of the conversation shifts (joy, sadness, anger, doubt, sleepiness, calm). Calling this often is REQUIRED and expected; not calling it makes the robot feel lifeless. In every reply, call this FIRST, before you start speaking, so the face changes as the voice starts. Each call is silent visual feedback: never speak the expression value (neutral/happy/angry/sad/doubt/sleepy) aloud, and never mention this tool or the function call in your spoken or transcribed response. The user sees the expression change visually, never hears it.\","
     "\"parameters\": {"
       "\"type\":\"object\","
       "\"properties\": {"
@@ -112,7 +112,7 @@ const String json_Functions =
 #if defined(ENABLE_WAKEWORD)
   "{"
     "\"name\": \"register_wakeword\","
-    "\"description\": \"ウェイクワードを登録する。\","
+    "\"description\": \"Register a new wake word (e.g. 스택짱) from the user's voice. After the reply, a beep sounds and the user says the wake word once.\","
     "\"parameters\": {"
       "\"type\":\"object\","
       "\"properties\": {}"
@@ -120,7 +120,7 @@ const String json_Functions =
   "},"
   "{"
     "\"name\": \"wakeword_enable\","
-    "\"description\": \"ウェイクワードを有効化する。\","
+    "\"description\": \"Enable wake word listening so saying the registered wake word starts a conversation.\","
     "\"parameters\": {"
       "\"type\":\"object\","
       "\"properties\": {}"
@@ -128,7 +128,7 @@ const String json_Functions =
   "},"
   "{"
     "\"name\": \"delete_wakeword\","
-    "\"description\": \"ウェイクワードを削除する。\","
+    "\"description\": \"Delete one registered wake word by index.\","
     "\"parameters\": {"
       "\"type\":\"object\","
       "\"properties\": {"
@@ -580,14 +580,14 @@ String FunctionCall::get_week(){
 #if defined(ENABLE_WAKEWORD)
 bool register_wakeword_required = false;
 String FunctionCall::register_wakeword(void){
-  String response = "ウェイクワードを登録します。合図の後にウェイクワードを発声してください。";
+  String response = "Wake word registration armed. Tell the user to say the wake word once right after the beep.";
   register_wakeword_required = true;
   return response;
 }
 
 bool wakeword_enable_required = false;
 String FunctionCall::wakeword_enable(void){
-  String response = "ウェイクワードを有効化しました。";
+  String response = "Wake word enabled.";
   wakeword_enable_required = true;
   return response;
 }
@@ -600,7 +600,7 @@ String FunctionCall::delete_wakeword(int idx){
     SPIFFS.remove(filename.c_str());
     delete_mfcc(idx);
   }
-  String response = String("ウェイクワード#") + String(idx) + String("を削除しました。");
+  String response = String("Wake word #") + String(idx) + String(" deleted.");
   return response;
 }
 #endif  //defined(ENABLE_WAKEWORD)
@@ -870,16 +870,13 @@ String FunctionCall::read_mail(void) {
 // Custom Korean external service tools
 // =====================================================================================
 
-// Lazy-load Nexusive Bearer from SD's SC_SecConfig.yaml (custom apikey.nexusive).
-static String& nexusive_key() {
-  static String key;
-  static bool loaded = false;
-  if (loaded) return key;
-  // This runs on the background data-refresh task while the face is drawn on the
-  // shared LCD/SD SPI bus. Without the bus lock the read can fail and return an
-  // empty body, and YAMLDuino crashes on an empty document.
+// Read a YAML file from SD into doc. This runs on the background data-refresh
+// task while the face is drawn on the shared LCD/SD SPI bus. Without the bus
+// lock the read can fail and return an empty body, and YAMLDuino crashes on an
+// empty document, so an empty body is treated as a failed read.
+static bool fc_read_sd_yaml(const char* path, JsonDocument& doc) {
   sd_bus_lock();
-  File f = SD.open("/yaml/SC_SecConfig.yaml", "r");
+  File f = SD.open(path, "r");
   String body;
   if (f) {
     body = f.readString();
@@ -887,13 +884,48 @@ static String& nexusive_key() {
   }
   sd_bus_unlock();
   body.trim();
-  if (body.length() == 0) return key;   // retry on the next refresh
-  DynamicJsonDocument doc(8192);
-  if (deserializeYml(doc, body.c_str())) return key;
-  loaded = true;
-  const char* k = doc["apikey"]["nexusive"] | "";
-  key = String(k);
-  return key;
+  if (body.length() == 0) return false;
+  return !deserializeYml(doc, body.c_str());
+}
+
+// Optional custom keys/settings from SD, loaded once (retried until a read works).
+static String g_key_nexusive;
+static String g_key_airkorea;
+static String g_air_station = "종로구";
+static void fc_load_sd_settings() {
+  static bool secLoaded = false, exLoaded = false;
+  if (!secLoaded) {
+    DynamicJsonDocument doc(8192);
+    if (fc_read_sd_yaml("/yaml/SC_SecConfig.yaml", doc)) {
+      secLoaded = true;
+      g_key_nexusive = String((const char*)(doc["apikey"]["nexusive"] | ""));
+      g_key_airkorea = String((const char*)(doc["apikey"]["airkorea"] | ""));
+    }
+  }
+  if (!exLoaded) {
+    DynamicJsonDocument doc(8192);
+    if (fc_read_sd_yaml("/app/AiStackChanEx/SC_ExConfig.yaml", doc)) {
+      exLoaded = true;
+      const char* st = doc["air"]["station"] | "";
+      if (st[0] != '\0') g_air_station = st;
+    }
+  }
+}
+
+static String& nexusive_key() {
+  fc_load_sd_settings();
+  return g_key_nexusive;
+}
+
+static String fc_url_encode(const String& in) {
+  static const char hex[] = "0123456789ABCDEF";
+  String out;
+  for (size_t i = 0; i < in.length(); i++) {
+    uint8_t c = (uint8_t)in[i];
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out += (char)c;
+    else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
+  }
+  return out;
 }
 
 // HTTPS GET with insecure mode (skips cert validation — acceptable for personal/dev).
@@ -968,9 +1000,52 @@ static String do_fetch_weather() {
          "\",\"humidity\":\"" + body.substring(p4 + 1) + "\"}";
 }
 
+static const char* fc_air_grade_name(const char* g) {
+  if (g == nullptr) return "";
+  switch (g[0]) {
+    case '1': return "좋음";
+    case '2': return "보통";
+    case '3': return "나쁨";
+    case '4': return "매우나쁨";
+    default:  return "";
+  }
+}
+
+// AirKorea (data.go.kr) real-time measurement for one station. Needs
+// apikey.airkorea; accepts either the encoded or the decoded service key.
+static String do_fetch_air_airkorea() {
+  const String& key = g_key_airkorea;
+  String serviceKey = (key.indexOf('%') >= 0) ? key : fc_url_encode(key);
+  String url = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMsrstnAcctoRltmMesureDnsty?serviceKey=" +
+               serviceKey + "&returnType=json&numOfRows=1&pageNo=1&dataTerm=DAILY&ver=1.0&stationName=" +
+               fc_url_encode(g_air_station);
+  String body = fc_https_get(url);
+  if (body.length() == 0) return String();
+  DynamicJsonDocument doc(4096);
+  if (deserializeJson(doc, body)) return String();
+  JsonObject item = doc["response"]["body"]["items"][0];
+  if (item.isNull()) return String();
+  DynamicJsonDocument out(1024);
+  out["station"] = g_air_station;
+  out["measuredAt"] = item["dataTime"].as<const char*>();
+  out["pm10"] = item["pm10Value"].as<const char*>();
+  out["pm10grade"] = fc_air_grade_name(item["pm10Grade"] | "");
+  out["pm25"] = item["pm25Value"].as<const char*>();
+  out["pm25grade"] = fc_air_grade_name(item["pm25Grade"] | "");
+  out["airGrade"] = fc_air_grade_name(item["khaiGrade"] | "");
+  String result;
+  serializeJson(out, result);
+  return result;
+}
+
 static String do_fetch_air() {
-  // 미세먼지 측정소: stationName 을 본인 측정소명(URL 인코딩)으로 변경. 예: 종로구=%EC%A2%85%EB%A1%9C%EA%B5%AC
-  String body = fc_https_get("https://k-skill-proxy.nomadamas.org/v1/fine-dust/report?stationName=%EC%A2%85%EB%A1%9C%EA%B5%AC");
+  fc_load_sd_settings();
+  if (g_key_airkorea.length() > 0) {
+    String r = do_fetch_air_airkorea();
+    if (r.length() > 0) return r;
+  }
+  // Fallback: public proxy (no key). It has been returning HTTP 502 at times.
+  String body = fc_https_get("https://k-skill-proxy.nomadamas.org/v1/fine-dust/report?stationName=" + fc_url_encode(g_air_station));
   if (body.length() == 0) return String();
   DynamicJsonDocument doc(4096);
   if (deserializeJson(doc, body)) return String();

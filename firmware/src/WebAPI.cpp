@@ -20,6 +20,12 @@
 #include "Persona.h"
 #include "Sfx.h"
 #include "mod/PhotoFrame/PhotoFrameMod.h"
+#include "WakeWordRt.h"
+#include <WiFi.h>
+#include <esp_system.h>
+#if defined(REALTIME_API)
+#include "llm/RealtimeLLMBase.h"
+#endif
 
 using namespace m5avatar;
 extern Avatar avatar;
@@ -293,6 +299,71 @@ void handle_talk_set() {
     server.send(400, "text/plain", "invalid JSON or write failed");
 }
 
+// ---- Status panel ----------------------------------------------------------
+static const char* status_reset_reason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:  return "전원 켬";
+    case ESP_RST_SW:       return "소프트웨어 재시작";
+    case ESP_RST_PANIC:    return "크래시(PANIC)";
+    case ESP_RST_INT_WDT:  return "워치독(INT)";
+    case ESP_RST_TASK_WDT: return "워치독(TASK)";
+    case ESP_RST_WDT:      return "워치독";
+    case ESP_RST_BROWNOUT: return "전원 부족";
+    case ESP_RST_EXT:      return "외부 리셋";
+    default:               return "알 수 없음";
+  }
+}
+
+void handle_status() {
+  DynamicJsonDocument doc(1536);
+  uint32_t now = millis();
+  doc["uptimeSec"] = now / 1000;
+  doc["resetReason"] = status_reset_reason();
+  doc["provider"] = robot ? robot->m_config.getExConfig().llm.provider : String("");
+  doc["wifiRssi"] = WiFi.RSSI();
+  doc["ip"] = WiFi.localIP().toString();
+  doc["heapInternal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  doc["heapInternalMin"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  doc["heapPsram"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+#if defined(REALTIME_API)
+  if (robot && robot->llm) {
+    RealtimeLLMBase* rt = (RealtimeLLMBase*)robot->llm;
+    doc["sessionReady"] = rt->isSessionReady();
+    doc["listening"] = rt->isRealtimeRecording();
+    doc["speaking"] = rt->isSpeaking();
+    doc["connects"] = rt->statConnects;
+    doc["disconnects"] = rt->statDisconnects;
+    doc["watchdogResets"] = rt->statWatchdogResets;
+    doc["lastEvent"] = rt->statLastEvent;
+    doc["lastEventAgoSec"] = rt->statLastEventMs ? (now - rt->statLastEventMs) / 1000 : -1;
+    doc["memoryEnabled"] = rt->enableMemory();
+  }
+#endif
+  DynamicJsonDocument ww(256);
+  deserializeJson(ww, wakeword_rt_get_json());
+  doc["wakeword"] = ww.as<JsonObject>();
+  String out; serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+// ---- Wake word -------------------------------------------------------------
+void handle_wakeword_get() { server.send(200, "application/json", wakeword_rt_get_json()); }
+void handle_wakeword_set() {
+  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
+  if (wakeword_rt_set_json(server.arg("plain"))) server.send(200, "text/plain", "ok");
+  else server.send(400, "text/plain", "invalid JSON");
+}
+void handle_wakeword_register() {
+  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
+  wakeword_rt_request_register();
+  server.send(200, "text/plain", "armed");
+}
+void handle_wakeword_clear() {
+  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
+  wakeword_rt_clear();
+  server.send(200, "text/plain", "cleared");
+}
+
 // ---- Pet reaction (IMU stroke/lift) ----------------------------------------
 void handle_pet_get() {
   server.send(200, "application/json", pet_reaction_get_json());
@@ -506,9 +577,7 @@ void handle_apikey_set() {
   OPENAI_API_KEY = openai;
   VOICEVOX_API_KEY = voicevox;
   STT_API_KEY = sttapikey;
-  Serial.println(openai);
-  Serial.println(voicevox);
-  Serial.println(sttapikey);
+  Serial.println("[apikey] keys updated");   // never log secrets
 
   uint32_t nvs_handle;
   if (ESP_OK == nvs_open("apikey", NVS_READWRITE, &nvs_handle)) {
@@ -711,6 +780,11 @@ void init_web_server(void)
   server.on("/prox_set", HTTP_POST, handle_prox_set);
   // Idle talk / pet reaction / night mode
   server.on("/talk_get", handle_talk_get);
+  server.on("/status", handle_status);
+  server.on("/wakeword_get", handle_wakeword_get);
+  server.on("/wakeword_set", handle_wakeword_set);
+  server.on("/wakeword_register", handle_wakeword_register);
+  server.on("/wakeword_clear", handle_wakeword_clear);
   server.on("/talk_set", HTTP_POST, handle_talk_set);
   server.on("/pet_get", handle_pet_get);
   server.on("/pet_set", HTTP_POST, handle_pet_set);

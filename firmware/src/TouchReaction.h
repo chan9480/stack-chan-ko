@@ -17,5 +17,9 @@ void   touch_reaction_init();
 void   touch_reaction_tick();
 String touch_reaction_get_json();
 bool   touch_reaction_set_json(const String& json);
+// True when the touch released in this loop iteration was a drag (stroke or
+// rubbing), not a tap. loop() uses it so stroking the face does not also
+// toggle listening.
+bool   touch_reaction_release_was_drag();
 
 #endif  // _TOUCH_REACTION_H

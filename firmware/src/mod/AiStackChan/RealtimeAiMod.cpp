@@ -1,5 +1,6 @@
 #if defined(REALTIME_API)
 
+#include "WakeWordRt.h"
 #include <Arduino.h>
 #include <deque>
 #include <SD.h>
@@ -169,7 +170,8 @@ void RealtimeAiMod::idle(void)
   // 챗 모드 얼굴 = RoboEyes 눈. 상태표시(서브창 대체)는 녹음/발화 상태에서 도출.
   bool speaking = pRtLLM->isSpeaking();
   if (!roboeyes_view_qr_shown()) {
-    if (speaking)                            roboeyes_view_set_status("");           // 발화 중엔 눈으로 표현
+    if (wakeword_rt_is_registering())        roboeyes_view_set_status("삐 소리 후 호출어를 말해줘");
+    else if (speaking)                       roboeyes_view_set_status("");           // 발화 중엔 눈으로 표현
     else if (night_mode_is_sleeping())       roboeyes_view_set_status("");           // 자는 중엔 상태문구 숨김(눈 감김)
     else if (pRtLLM->isRealtimeRecording())  roboeyes_view_set_status("듣는 중...");
     else                                     roboeyes_view_set_status("터치하면 시작");

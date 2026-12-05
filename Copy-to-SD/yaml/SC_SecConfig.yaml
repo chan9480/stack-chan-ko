@@ -9,3 +9,5 @@ apikey:
   aiservice: "********" # Voice provider key: OpenAI Realtime or Gemini Live
   vision: ""            # Camera provider key; Gemini requires this, OpenAI falls back to aiservice
   tts: "********"       # ApiKey of TextToSpeech Service
+  airkorea: ""          # (Optional) data.go.kr AirKorea service key for air quality
+  nexusive: ""          # (Optional) Nexusive key for todos/schedules

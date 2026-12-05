@@ -17,6 +17,7 @@
 #include "IdleTalk.h"
 #include "PetReaction.h"
 #include "TouchReaction.h"
+#include "WakeWordRt.h"
 #include "BatteryReaction.h"
 #include "NightMode.h"
 #include "Proximity.h"
@@ -136,6 +137,11 @@ void lipSync(void *args)
 }
 
 
+// Until when the head is still moving because of a servo command issued here
+// (gaze follow / manual joystick). The IMU pet detector ignores motion until
+// then so the robot does not "feel petted" by its own head movement.
+volatile uint32_t g_servoSelfMoveUntil = 0;
+
 void servo(void *args)
 {
   float gazeX, gazeY;
@@ -151,6 +157,7 @@ void servo(void *args)
     if(millis() < g_servoManualUntil)
     {
       robot->servo->moveTo(g_servoManualX, g_servoManualY, 60);   // 짧은 이징=빠른 추종
+      g_servoSelfMoveUntil = millis() + 800;
       prevTgtX = prevTgtY = 999;   // 수동 종료 후 시선 추종이 다시 명령하도록 리셋
       delay(25);
       continue;
@@ -194,6 +201,7 @@ void servo(void *args)
       if(tgtX == 0 && tgtY == 0) robot->servo->moveToOrigin();
       else                       robot->servo->moveTo(tgtX, tgtY, 200);
       prevTgtX = tgtX; prevTgtY = tgtY;
+      g_servoSelfMoveUntil = millis() + 1200;   // move + settle
     }
 #endif
     delay(200);
@@ -523,7 +531,7 @@ void setup()
     // Wifi設定読み込み
     wifi_s* wifi_info = system_config.getWiFiSetting();
     Serial.printf("\nSSID: %s\n",wifi_info->ssid.c_str());
-    Serial.printf("Key: %s\n",wifi_info->password.c_str());
+    Serial.printf("Key: %s\n", wifi_info->password.length() ? "(set)" : "(empty)");   // never log secrets
 
     // 前回設定で接続
     Serial.println("Connecting to WiFi");
@@ -704,6 +712,7 @@ void setup()
   idle_talk_init();
   pet_reaction_init();
   touch_reaction_init();
+  wakeword_rt_init();
   battery_reaction_init();
   night_mode_init();
   roboeyes_eyecolor_init();   // 감정별 눈 그라데이션 색(SPIFFS) 로드
@@ -734,6 +743,7 @@ void loop()
   battery_reaction_tick();
   night_mode_tick();
   idle_talk_tick();   // proactive speech (kept on main loop for WS-write safety)
+  wakeword_rt_tick(); // wake word → start listening (mic serialized by mutexAudio)
 
   ModBase* mod = get_current_mod();
   mod->idle();
@@ -788,7 +798,7 @@ void loop()
         }
       }
     }
-    else if (t.wasReleased())
+    else if (t.wasReleased() && !touch_reaction_release_was_drag())
     {
       mod->display_touched(t.x, t.y);
     }

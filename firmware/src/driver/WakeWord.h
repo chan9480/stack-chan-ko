@@ -9,6 +9,7 @@ void wakeword_init();
 int wakeword_regist();
 int wakeword_compare();
 void delete_mfcc(int idx);
+int wakeword_count();   // number of registered templates
 extern int mode;   // 0: none, <0: REGIST, >0: COMPARE
 
 #define base_path "/spiffs"

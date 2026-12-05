@@ -3,6 +3,12 @@
 llm:
   type: 0                            # Legacy: 0:ChatGPT  1:ModuleLLM  2:ModuleLLM(Function Calling)  3:Gemini Live
   provider: "gemini"                 # Realtime voice API: openai or gemini; this device uses Gemini Live
+  enableMemory: true                 # Long-term memory (update_memory tool). Omit = true
+
+# Air quality (get_air_quality). Set apikey.airkorea in SC_SecConfig.yaml to use
+# AirKorea (data.go.kr) directly; otherwise a public proxy is used.
+air:
+  station: "종로구"                   # AirKorea measuring station name
 
 # Camera image description provider (CoreS3 realtime-camera build only).
 # Supported: openai, gemini. Leave model empty to use the provider default.

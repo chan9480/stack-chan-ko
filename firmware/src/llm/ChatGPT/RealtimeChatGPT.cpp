@@ -107,6 +107,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 			Serial.printf("[WSc] Disconnected!\n");
 			g_ws_connected = false;
 			diag_log("WS disconnected (speaking=%d)", p_this->speaking ? 1 : 0);
+			p_this->statDisconnects++;
+			p_this->noteEvent("disconnected");
 			// If we disconnect MID-OUTPUT (speaking==true) the mutexAudio + speaker
 			// were claimed by the committed/proactive handoff and would normally be
 			// released at response.done. A disconnect skips that → mutexAudio (a
@@ -128,6 +130,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 			Serial.printf("[WSc] Connected to url: %s\n", payload);
 			g_ws_connected = true;
 			diag_log("WS connected");
+			p_this->statConnects++;
+			p_this->noteEvent("connected");
 
             /*
              * session.updateでAPIの振る舞いをカスタマイズする
@@ -461,6 +465,8 @@ void RealtimeChatGPT::onWebSocketTick() {
     Serial.printf("[wdt] response timeout (%ums) — reconnect\n", (unsigned)(millis() - t));
     diag_log("wdt response timeout %ums — reconnect", (unsigned)(millis() - t));
     last_commit_time = 0;
+    statWatchdogResets++;
+    noteEvent("watchdog reconnect");
     webSocket.disconnect();
     return;
   }

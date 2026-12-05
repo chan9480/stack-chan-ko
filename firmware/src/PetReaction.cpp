@@ -16,6 +16,7 @@
 #include "Sfx.h"
 
 extern volatile uint32_t gesture_suppress_until;  // Gesture.cpp — servo is moving the head
+extern volatile uint32_t g_servoSelfMoveUntil;    // main.cpp — gaze-follow servo move in progress
 #if defined(REALTIME_API)
 #include "llm/RealtimeLLMBase.h"
 #endif
@@ -191,11 +192,21 @@ void pet_reaction_tick() {
     // While a gesture is running the servo physically moves the head, which the
     // IMU registers as motion — ignore it so we don't react to our own gestures.
     if (now < gesture_suppress_until) { energy *= 0.7f; return; }
+    if (now < g_servoSelfMoveUntil)   { energy *= 0.7f; return; }
 
     // While Stack-chan is speaking, the speaker physically vibrates the case and
     // the IMU reads it as motion → self-triggered "petting" → it talks to itself.
     // Ignore IMU energy during (and just after) speech.
-    if (is_speaking()) { energy *= 0.7f; g_lastPetMs = now; return; }
+    // The audio-level check above only sees loud samples, so also use the LLM's
+    // speaking state and keep a short quiet window after speech ends (the
+    // closing gesture and speaker ring-down otherwise read as petting).
+    static uint32_t lastSpeakEndMs = 0;
+    bool speakingNow = is_speaking();
+#if defined(REALTIME_API)
+    if (robot && robot->llm && robot->llm->isSpeaking()) speakingNow = true;
+#endif
+    if (speakingNow) { lastSpeakEndMs = now; energy *= 0.7f; g_lastPetMs = now; return; }
+    if (now - lastSpeakEndMs < 2000) { energy *= 0.7f; return; }
 
     float gx, gy, gz;
     if (!M5.Imu.getGyro(&gx, &gy, &gz)) return;

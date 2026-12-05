@@ -80,22 +80,22 @@ void StackchanExConfig::secretConfigNotFoundCallback(void)
 
         read_line_from_buf(nullptr, data);
         _secret_config.wifi_info.password = String(data);
-        Serial.printf("Key: %s\n",data);
+        Serial.printf("Key: %s\n", data[0] ? "(set)" : "(empty)");   // never log secrets
     }
 
     /// apikey
     if(read_sd_file("/apikey.txt", buf, sizeof(buf))){
         read_line_from_buf(buf, data);
         _secret_config.api_key.ai_service = String(data);
-        Serial.printf("openai: %s\n",data);
+        Serial.printf("openai: %s\n", data[0] ? "(set)" : "(empty)");
 
         read_line_from_buf(nullptr, data);
         _secret_config.api_key.tts = String(data);
-        Serial.printf("voicevox: %s\n",data);
+        Serial.printf("voicevox: %s\n", data[0] ? "(set)" : "(empty)");
 
         read_line_from_buf(nullptr, data);
         _secret_config.api_key.stt = String(data);
-        Serial.printf("stt: %s\n",data);
+        Serial.printf("stt: %s\n", data[0] ? "(set)" : "(empty)");
     }
 }
 
@@ -146,7 +146,8 @@ void StackchanExConfig::setExtendSettings(DynamicJsonDocument doc)
         _ex_parameters.llm.mcpServer[i].url = doc["llm"]["mcpServers"][i]["url"].as<String>();
         _ex_parameters.llm.mcpServer[i].port = doc["llm"]["mcpServers"][i]["port"].as<int>();
     }
-    _ex_parameters.llm.enableMemory = doc["llm"]["enableMemory"].as<bool>();
+    // Long-term memory is on unless the SD config explicitly disables it.
+    _ex_parameters.llm.enableMemory = doc["llm"]["enableMemory"] | true;
 
     _ex_parameters.vision.provider = doc["vision"]["provider"] | "openai";
     _ex_parameters.vision.model = doc["vision"]["model"] | "";

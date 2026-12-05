@@ -48,6 +48,7 @@ public:
     void pushUserText(const String& text) override;
     void onWebSocketTick() override;
     void requestReconnect() override;
+    bool isSessionReady() override { return webSocket.isConnected() && setupDone; }
 };
 
 

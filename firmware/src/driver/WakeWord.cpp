@@ -316,6 +316,13 @@ int wakeword_compare()
   return ret;
 }
 
+int wakeword_count()
+{
+  int n = 0;
+  for (int i = 0; i < REGISTER_MAX; i++) if (mfcc[i] != nullptr) n++;
+  return n;
+}
+
 void delete_mfcc(int idx)
 {
   delete mfcc[idx];

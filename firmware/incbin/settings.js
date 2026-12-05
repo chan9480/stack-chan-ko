@@ -679,4 +679,64 @@
   loadNight();
   loadEyeColor();
   loadWifi();
+
+  // ---------- 상태 ----------
+  function fmtDur(s) {
+    if (s < 0) return '-';
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return (h ? h + '시간 ' : '') + m + '분 ' + (s % 60) + '초';
+  }
+  function loadStatus() {
+    fetch('/status').then(r => r.json()).then(d => {
+      const rows = [
+        ['가동 시간', fmtDur(d.uptimeSec)],
+        ['마지막 재부팅 원인', d.resetReason],
+        ['음성 provider', d.provider || '-'],
+        ['세션', d.sessionReady ? '연결됨' : '연결 안 됨'],
+        ['상태', d.speaking ? '말하는 중' : (d.listening ? '듣는 중' : '대기')],
+        ['연결/끊김', (d.connects | 0) + ' / ' + (d.disconnects | 0)],
+        ['워치독 재연결', d.watchdogResets | 0],
+        ['마지막 이벤트', esc(d.lastEvent || '-') + (d.lastEventAgoSec >= 0 ? ' (' + fmtDur(d.lastEventAgoSec) + ' 전)' : '')],
+        ['장기 기억', d.memoryEnabled ? '켜짐' : '꺼짐'],
+        ['호출어', d.wakeword && d.wakeword.supported ? ((d.wakeword.enabled ? '켜짐' : '꺼짐') + ', ' + d.wakeword.count + '개 등록') : '미지원'],
+        ['WiFi 신호', d.wifiRssi + ' dBm'],
+        ['내부 메모리', Math.round(d.heapInternal / 1024) + ' KB (최저 ' + Math.round(d.heapInternalMin / 1024) + ' KB)'],
+      ];
+      $('statusPanel').innerHTML = rows.map(r => '<div>' + r[0] + '</div><div class="big">' + r[1] + '</div>').join('');
+      $('statusErr').textContent = '';
+    }).catch(e => setStatus($('statusErr'), '상태를 읽지 못했어요: ' + e, false));
+  }
+  loadStatus();
+  setInterval(loadStatus, 5000);
+
+  // ---------- 호출어 ----------
+  function loadWake() {
+    fetch('/wakeword_get').then(r => r.json()).then(d => {
+      if (!d.supported) { $('wakeInfo').textContent = '이 빌드는 호출어를 지원하지 않습니다.'; return; }
+      $('wakeEnabled').checked = !!d.enabled;
+      $('wakeInfo').textContent = '등록된 호출어: ' + d.count + ' / ' + d.max + (d.registering ? ' (등록 대기 중…)' : '');
+    }).catch(e => setStatus($('wakeStatus'), '로드 실패: ' + e, false));
+  }
+  $('wakeEnabled').addEventListener('change', () => {
+    postJson('/wakeword_set', { enabled: $('wakeEnabled').checked })
+      .then(r => setStatus($('wakeStatus'), r.ok ? '저장했어요.' : '저장 실패: ' + r.t, r.ok));
+  });
+  $('wakeRegBtn').addEventListener('click', () => {
+    postText('/wakeword_register', '').then(r => {
+      setStatus($('wakeStatus'), r.ok ? '삐 소리가 나면 호출어를 말하세요 (10초 안에).' : '실패: ' + r.t, r.ok);
+      setTimeout(loadWake, 12000);
+    });
+  });
+  $('wakeClearBtn').addEventListener('click', () => {
+    if (!$('wakeClearBtn').dataset.armed) {
+      $('wakeClearBtn').dataset.armed = '1';
+      $('wakeClearBtn').textContent = '정말 지울까요? 다시 누르기';
+      setTimeout(() => { delete $('wakeClearBtn').dataset.armed; $('wakeClearBtn').textContent = '모두 지우기'; }, 4000);
+      return;
+    }
+    delete $('wakeClearBtn').dataset.armed;
+    $('wakeClearBtn').textContent = '모두 지우기';
+    postText('/wakeword_clear', '').then(r => { setStatus($('wakeStatus'), r.ok ? '모두 지웠어요.' : '실패: ' + r.t, r.ok); loadWake(); });
+  });
+  loadWake();
 })();

@@ -94,6 +94,21 @@ public:
     //
     String outputText;
 
+    // Connection health for the web status panel (/status). Written on the
+    // WebSocket task, read from the web handler; plain counters, no locking.
+    volatile uint32_t statConnects = 0;
+    volatile uint32_t statDisconnects = 0;
+    volatile uint32_t statWatchdogResets = 0;
+    volatile uint32_t statLastEventMs = 0;
+    char statLastEvent[64] = "";
+    void noteEvent(const char* ev) {
+        strncpy(statLastEvent, ev, sizeof(statLastEvent) - 1);
+        statLastEvent[sizeof(statLastEvent) - 1] = '\0';
+        statLastEventMs = millis();
+    }
+    // True once the provider session is ready to accept input.
+    virtual bool isSessionReady() { return webSocket.isConnected(); }
+
 };
 
 

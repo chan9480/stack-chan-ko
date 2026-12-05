@@ -98,6 +98,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 	switch(type) {
 		case WStype_DISCONNECTED:
 			Serial.printf("[WSc] Disconnected!\n");
+      p_this->statDisconnects++;
+      p_this->noteEvent("disconnected");
 
       // A connection that closes before setupComplete may have been rejected
       // because of a stale resumption handle; start the next one fresh.
@@ -127,6 +129,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 			break;
 		case WStype_CONNECTED:
 			Serial.printf("[WSc] Connected to url: %s\n", payload);
+            p_this->statConnects++;
+            p_this->noteEvent("connected");
 
             /*
              * JSON "setup"でAPIの振る舞いをカスタマイズする
@@ -214,10 +218,12 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             else if(!p_this->msgDoc["goAway"].isNull()){
                 Serial.printf("[Gemini] goAway (timeLeft=%s)\n", p_this->msgDoc["goAway"]["timeLeft"] | "?");
                 p_this->goAwayPending = true;
+                p_this->noteEvent("goAway");
             }
             else if(!p_this->msgDoc["setupComplete"].isNull()){
                 Serial.printf("[WSc] setupComplete\n");
                 p_this->setupDone = true;
+                p_this->noteEvent(p_this->resumeHandle.length() ? "setupComplete (resumed)" : "setupComplete");
                 avatar.setSpeechText("터치해서 시작");
 
 #if 0   // for debug (音声の代わりにテキストのプロンプトを入力する)
@@ -308,6 +314,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 
             break;
 		case WStype_ERROR:
+            p_this->noteEvent("websocket error");
 		case WStype_FRAGMENT_TEXT_START:
 		case WStype_FRAGMENT_BIN_START:
 		case WStype_FRAGMENT:
@@ -438,6 +445,8 @@ void GeminiLive::onWebSocketTick()
   if (lastServerMsgMs != 0 && (millis() - lastServerMsgMs) > GEMINI_RESPONSE_TIMEOUT_MS) {
     Serial.printf("[wdt] Gemini no response for %ums — reconnect\n", (unsigned)(millis() - lastServerMsgMs));
     lastServerMsgMs = 0;
+    statWatchdogResets++;
+    noteEvent("watchdog reconnect");
     webSocket.disconnect();
     return;
   }

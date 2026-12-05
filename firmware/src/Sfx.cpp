@@ -186,6 +186,7 @@ String sfx_get_json() {
   // NOTE: open WITHOUT trailing slash — SD.open("/dir/") can fail to enumerate.
   JsonArray files = doc.createNestedArray("files");
   String sfxDirNoSlash = String(APP_DATA_PATH) + "sfx";
+  sd_bus_lock();   // web handler can run while the face is drawing on the shared bus
   File dir = SD.open(sfxDirNoSlash.c_str());
   if (dir) {
     for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
@@ -197,6 +198,7 @@ String sfx_get_json() {
     }
     dir.close();
   }
+  sd_bus_unlock();
   String out; serializeJson(doc, out);
   return out;
 }

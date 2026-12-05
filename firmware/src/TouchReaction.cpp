@@ -18,6 +18,12 @@ extern Avatar avatar;
 static bool g_lookEnabled    = true;
 static bool g_strokeEnabled  = true;
 static int  g_strokeThreshold = 120;   // accumulated drag pixels to count as a stroke
+// Drag distance above which a release is no longer a tap (well below the
+// stroke threshold, so a short rub never toggles listening).
+static const int TAP_MAX_DRAG_PX = 40;
+static bool g_releaseWasDrag = false;
+
+bool touch_reaction_release_was_drag() { return g_releaseWasDrag; }
 
 static void load_from_spiffs() {
     if (!SPIFFS.exists(TOUCH_SPIFFS_PATH)) {
@@ -63,6 +69,7 @@ bool touch_reaction_set_json(const String& json) {
 extern volatile bool g_inAiMod;     // defined in RealtimeAiMod.cpp
 
 void touch_reaction_tick() {
+    g_releaseWasDrag = false;   // per-iteration flag; clear before any early return
 #if defined(ARDUINO_M5STACK_Core2) || defined(ARDUINO_M5STACK_CORES3)
     if (!g_inAiMod) return;         // 쓰담/시선은 AI 대화 모드에서만 — 포토프레임 등 스와이프 오인 방지
     if (camera_is_busy()) return;   // camera owns the internal I2C during capture
@@ -86,10 +93,11 @@ void touch_reaction_tick() {
             avatar.setGaze(v, h);
             idle_motion_hold(1000);     // don't let idle yank the gaze away mid-touch
         }
-        if (g_strokeEnabled) strokeAccum += abs(t.deltaX()) + abs(t.deltaY());
+        strokeAccum += abs(t.deltaX()) + abs(t.deltaY());   // also used to tell drags from taps
     }
 
     if (t.wasReleased()) {
+        g_releaseWasDrag = strokeAccum > TAP_MAX_DRAG_PX;
         // A real stroke = enough accumulated drag, and NOT a quick flick (which
         // the mod uses to switch screens) — so we don't fight that gesture.
         if (g_strokeEnabled && !t.wasFlicked() && strokeAccum > g_strokeThreshold) {
