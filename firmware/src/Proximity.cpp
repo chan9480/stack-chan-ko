@@ -129,7 +129,7 @@ static bool ltr553_begin() {
     Serial.printf("[prox] LTR-553 part id = 0x%02X (expect 0x92)\n", part);
     if (part != 0x92) {
         // Some revisions differ; also accept "present on bus" as a fallback.
-        if (!M5.In_I2C.scanID(LTR553_ADDR, LTR553_I2C_FREQ)) {
+        if (!M5.In_I2C.scanID(LTR553_ADDR)) {
             Serial.println("[prox] LTR-553 not found on internal I2C — proximity disabled");
             return false;
         }

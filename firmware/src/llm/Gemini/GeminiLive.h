@@ -5,6 +5,8 @@
 
 #include <Arduino.h>
 #include <M5Unified.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include "StackchanExConfig.h"
 #include "SpiRamJsonDocument.h"
 #include "../ChatHistory.h"
@@ -22,6 +24,12 @@ public:   //本当はprivateにしたいところだがコールバック関数�
     String userInfo;
     String systemRole;
 
+    // pushUserText is called by touch/reaction/scheduler code outside the
+    // WebSocket task. Queue one prompt and send it only from onWebSocketTick.
+    SemaphoreHandle_t proactiveMux = NULL;
+    String pendingProactiveText;
+    volatile bool hasPendingProactive = false;
+
 public:
     GeminiLive(llm_param_t param);
 
@@ -29,6 +37,8 @@ public:
     virtual String& buildInputAudioJson(String& jsonBuf, String& base64);
     virtual void endRealtimeInputStream();
     virtual void load_role();
+    void pushUserText(const String& text) override;
+    void onWebSocketTick() override;
 };
 
 

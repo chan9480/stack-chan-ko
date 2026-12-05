@@ -37,6 +37,16 @@ def send_robot_audio_chunk(sock, pcm_chunk):
     send_frame(sock, 1, json.dumps(robot_audio_message(pcm_chunk)).encode("utf-8"))
 
 
+def robot_text_turn_message(text):
+    """Build the proactive text turn GeminiLive should send for shared triggers."""
+    return {
+        "clientContent": {
+            "turns": [{"role": "user", "parts": [{"text": text}]}],
+            "turnComplete": True,
+        }
+    }
+
+
 def recv_exact(sock, size):
     data = bytearray()
     while len(data) < size:
@@ -192,6 +202,39 @@ class GeminiLiveIntegrationTests(unittest.TestCase):
                             self.fail("Gemini Live rejected robot-format PCM input")
             except socket.timeout:
                 pass
+        finally:
+            close_live_session(sock)
+
+    @unittest.skipUnless(os.environ.get("GEMINI_API_KEY"), "Set GEMINI_API_KEY to run the Gemini Live voice check")
+    def test_gemini_live_text_turn_returns_speakable_audio(self):
+        model = os.environ.get("GEMINI_LIVE_MODEL", DEFAULT_MODEL)
+        sock = open_live_session(os.environ["GEMINI_API_KEY"], model)
+        try:
+            send_frame(
+                sock,
+                1,
+                json.dumps(robot_text_turn_message("안녕? 짧게 한국어 음성으로 대답해줘." )).encode("utf-8"),
+            )
+            deadline = time.monotonic() + 45
+            received_audio = False
+            completed = False
+            while time.monotonic() < deadline and not completed:
+                opcode, payload = receive_frame(sock)
+                if opcode == 9:
+                    send_frame(sock, 10, payload)
+                elif opcode == 8:
+                    self.fail("Gemini Live closed before completing the text turn")
+                elif opcode in (1, 2):
+                    message = json.loads(payload.decode("utf-8"))
+                    if "error" in message:
+                        self.fail("Gemini Live rejected clientContent: " + str(message["error"]))
+                    server = message.get("serverContent", {})
+                    for part in server.get("modelTurn", {}).get("parts", []):
+                        if part.get("inlineData", {}).get("data"):
+                            received_audio = True
+                    completed = bool(server.get("turnComplete"))
+            self.assertTrue(completed, "Gemini Live did not finish the requested voice turn")
+            self.assertTrue(received_audio, "Gemini Live completed without speakable audio")
         finally:
             close_live_session(sock)
 

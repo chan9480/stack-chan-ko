@@ -21,6 +21,11 @@ header and is not printed or written to disk:
 GEMINI_API_KEY="$GEMINI_API_KEY" python3 -m unittest discover -s tests/realtime_voice -v
 ```
 
+The same live suite also sends a short `clientContent` text turn, then requires
+Gemini to return audio parts and `turnComplete`. This checks the protocol path
+used by touch reactions, schedules, and `/speak_now`; it does not prove that a
+physical robot speaker or microphone is wired correctly.
+
 Set `GEMINI_LIVE_MODEL` to test another Live API model. The default matches the
 model currently used by the firmware.
 
@@ -44,3 +49,10 @@ test and the live wire-format check together when changing microphone capture
 or Gemini Live protocol code. The quiet-PCM live check verifies that Gemini
 accepts the robot's packet format; it does not measure speech recognition or
 the model's semantic answer quality.
+
+For automatic turn-taking, keep `automaticActivityDetection.disabled` false.
+The firmware must accept both text and binary WebSocket frames, process every
+audio part in a model turn, and handle `turnComplete` even when that same frame
+also contains the final audio chunk. A robot-side check still needs a person to
+say a short phrase (for example “안녕?”), stop speaking, and confirm the answer
+plays after the silence threshold.

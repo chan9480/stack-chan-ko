@@ -2,7 +2,7 @@
 # AI機能 (LLM, TTS, STT, Wakeword)
 llm:
   type: 0                            # Legacy: 0:ChatGPT  1:ModuleLLM  2:ModuleLLM(Function Calling)  3:Gemini Live
-  provider: ""                      # Realtime voice API: openai or gemini; empty follows legacy type
+  provider: "gemini"                 # Realtime voice API: openai or gemini; this device uses Gemini Live
 
 # Camera image description provider (CoreS3 realtime-camera build only).
 # Supported: openai, gemini. Leave model empty to use the provider default.

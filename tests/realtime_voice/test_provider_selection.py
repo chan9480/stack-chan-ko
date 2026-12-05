@@ -24,7 +24,7 @@ class RealtimeProviderContractTests(unittest.TestCase):
         sample = (ROOT / "Copy-to-SD/app/AiStackChanEx/SC_ExConfig.yaml").read_text()
         self.assertIn('doc["llm"]["provider"]', config)
         self.assertIn('llm_type == LLM_TYPE_GEMINI) provider = "gemini"', robot)
-        self.assertIn('provider: ""', sample)
+        self.assertIn('provider: "gemini"', sample)
 
     def test_realtime_ai_tap_area_covers_the_whole_screen(self):
         source = (ROOT / "firmware/src/mod/AiStackChan/RealtimeAiMod.cpp").read_text()
@@ -62,6 +62,23 @@ class RealtimeProviderContractTests(unittest.TestCase):
         self.assertIn("#define RT_REC_LENGTH       (2000)", base)
         self.assertIn('ROBOT_PCM_MIME_TYPE = "audio/pcm;rate=16000"', live_test)
         self.assertIn("ROBOT_PCM_SAMPLES_PER_CHUNK = 2000", live_test)
+
+    def test_gemini_handles_text_and_binary_responses_and_every_audio_part(self):
+        source = (ROOT / "firmware/src/llm/Gemini/GeminiLive.cpp").read_text()
+        self.assertIn("case WStype_TEXT:\n\t\tcase WStype_BIN:", source)
+        self.assertIn('as<JsonArray>()', source)
+        self.assertIn('part["inlineData"]["data"]', source)
+        self.assertIn('if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull())', source)
+
+    def test_gemini_queues_all_shared_proactive_speech_calls(self):
+        header = (ROOT / "firmware/src/llm/Gemini/GeminiLive.h").read_text()
+        source = (ROOT / "firmware/src/llm/Gemini/GeminiLive.cpp").read_text()
+        self.assertIn("void pushUserText(const String& text) override;", header)
+        self.assertIn("void onWebSocketTick() override;", header)
+        self.assertIn('\\"clientContent\\"', source)
+        self.assertIn('\\"turnComplete\\"', source)
+        self.assertIn("realtimeInputStreamOpen", source)
+        self.assertIn("M5.Speaker.begin();", source)
 
 
 if __name__ == "__main__":

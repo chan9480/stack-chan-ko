@@ -168,11 +168,9 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             }
 			break;
 		case WStype_TEXT:
-			Serial.printf("[WSc] get text: %s\n", payload);
-			//Serial.printf("[WSc] text size: %d\n", strlen((char*)payload));
-			break;
 		case WStype_BIN:
-			Serial.printf("[WSc] get binary length: %u\n", length);
+			if (type == WStype_TEXT) Serial.printf("[WSc] get text: %s\n", payload);
+			else Serial.printf("[WSc] get binary length: %u\n", length);
 			//p_this->hexdump(payload, length);
             //Serial.printf("[WSc] get binary: %s\n", payload);
 
@@ -195,45 +193,29 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 p_this->webSocket.sendTXT(json);
 #endif
             }
-            else if(!p_this->msgDoc["serverContent"]["modelTurn"]["parts"][0]["text"].isNull()){
-                Serial.printf("[WSc] modelTurn text\n");
-            }
+            else {
+              JsonArray parts = p_this->msgDoc["serverContent"]["modelTurn"]["parts"].as<JsonArray>();
+              for (JsonObject part : parts) {
+                if (!part["text"].isNull()) Serial.printf("[WSc] modelTurn text: %s\n", part["text"].as<const char*>());
 #ifndef REALTIME_API_WITH_TTS
-            else if(!p_this->msgDoc["serverContent"]["modelTurn"]["parts"][0]["inlineData"]["data"].isNull()){
-                if(p_this->speaking == false){
-                    Serial.printf("[WSc] input audio committed\n");
+                if (!part["inlineData"]["data"].isNull()) {
+                  if (p_this->speaking == false) {
+                    Serial.printf("[WSc] model audio started\n");
                     p_this->stopRealtimeRecord();
-#ifndef REALTIME_API_WITH_TTS
                     enterMutexAudio();
                     M5.Mic.end();
                     M5.Speaker.begin();
                     p_this->speaking = true;
-#else
-                    p_this->speaking = true;
-#endif
+                  }
+                  delta = part["inlineData"]["data"].as<String>();
+                  p_this->streamAudioDelta(delta);
                 }
-
-                delta = p_this->msgDoc["serverContent"]["modelTurn"]["parts"][0]["inlineData"]["data"].as<String>();
-                p_this->streamAudioDelta(delta);
-            }
-#else
-            // TODO: Gemini Liveのメッセージ形式に変更（これはOpenAIの形式)
-            #if 0
-            else if(msgType.equals("response.output_text.delta")){
-                p_this->outputText += msgDoc["delta"].as<String>();
-
-                // 区切り文字を検出したらテキストをキューに追加
-                int idx = p_this->search_delimiter(p_this->outputText);
-                if(idx > 0){
-                    String inputText = p_this->outputText.substring(0, idx);
-                    Serial.printf("[WSc] Push text: %s\n", inputText.c_str());
-                    p_this->outputTextQueue.push_back(inputText);
-                    p_this->outputText = p_this->outputText.substring(idx + strlen("。"), p_this->outputText.length());
-                }
-            }
-            #endif
 #endif
-            else if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
+              }
+
+              // Process tool calls and turn completion independently of model
+              // parts: final audio and turnComplete can arrive in one message.
+              if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
                 JsonArray calls = p_this->msgDoc["toolCall"]["functionCalls"].as<JsonArray>();
                 SpiRamJsonDocument toolResponseDoc(4096);
@@ -260,8 +242,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 serializeJson(toolResponseDoc, json);
                 Serial.printf("[WSc] function response: %s\n", json.c_str());
                 p_this->webSocket.sendTXT(json);
-            }
-            else if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull()){
+              }
+              if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull()){
                 Serial.printf("[WSc] turnComplete: %s\n", payload);
 
 #ifndef REALTIME_API_WITH_TTS
@@ -278,6 +260,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 #else
                 p_this->response_done = true;
 #endif
+              }
             }
 
             break;
@@ -299,6 +282,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 
 GeminiLive::GeminiLive(llm_param_t param) : RealtimeLLMBase(param)
 {
+  proactiveMux = xSemaphoreCreateMutex();
   p_this = this;    //コールバック関数に静的変数経由でthisポインタを渡す
   msgDoc = SpiRamJsonDocument(1024*150);
 
@@ -376,6 +360,58 @@ void GeminiLive::endRealtimeInputStream()
     // Automatic activity detection is enabled by default. This flushes any
     // buffered final speech when the user stops or the local listen timer ends.
     webSocket.sendTXT("{\"realtimeInput\":{\"audioStreamEnd\":true}}");
+}
+
+void GeminiLive::pushUserText(const String& text)
+{
+  if (text.length() == 0 || proactiveMux == NULL) return;
+  xSemaphoreTake(proactiveMux, portMAX_DELAY);
+  if (hasPendingProactive) {
+    Serial.printf("[Gemini] proactive busy, dropping: %s\n", text.c_str());
+  } else {
+    pendingProactiveText = text;
+    hasPendingProactive = true;
+  }
+  xSemaphoreGive(proactiveMux);
+}
+
+void GeminiLive::onWebSocketTick()
+{
+  if (!hasPendingProactive || !webSocket.isConnected() || speaking) return;
+
+  // Stop capture first. RealtimeLLMBase::webSocketProcess sends audioStreamEnd
+  // after this hook; wait for the next tick before sending clientContent.
+  if (realtime_recording) {
+    stopRealtimeRecord();
+    return;
+  }
+  if (realtimeInputStreamOpen) return;
+
+  String text;
+  xSemaphoreTake(proactiveMux, portMAX_DELAY);
+  text = pendingProactiveText;
+  pendingProactiveText = "";
+  hasPendingProactive = false;
+  xSemaphoreGive(proactiveMux);
+  if (text.length() == 0) return;
+
+  // Gemini Live accepts clientContent in camelCase. Its response audio needs
+  // the same microphone-to-speaker I2S handoff as a voice-triggered response.
+  String escaped = text;
+  escaped.replace("\\", "\\\\");
+  escaped.replace("\"", "\\\"");
+  escaped.replace("\n", "\\n");
+  String json = "{\"clientContent\":{\"turns\":[{\"role\":\"user\",\"parts\":[{\"text\":\"";
+  json += escaped;
+  json += "\"}]}],\"turnComplete\":true}}";
+#ifndef REALTIME_API_WITH_TTS
+  enterMutexAudio();
+  M5.Mic.end();
+  M5.Speaker.begin();
+#endif
+  speaking = true;
+  webSocket.sendTXT(json);
+  Serial.printf("[Gemini] proactive sent: %s\n", text.c_str());
 }
 
 #endif  //REALTIME_API
