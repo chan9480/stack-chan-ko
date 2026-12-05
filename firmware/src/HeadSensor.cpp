@@ -15,9 +15,15 @@
 #define SI12T_REG_CAL_ON_1  0x0E
 #define SI12T_REG_OUTPUT_1  0x10   // 2 bits per channel: CH1 0:1, CH2 2:3, CH3 4:5
 
-// Same as the M5Stack StackChan ESPHome config: low-sensitivity table, level 3.
-// Higher sensitivity registered head movement near the tilt limit as contact.
-static const uint8_t SENS_LEVEL = 3;
+// Si12T/TSM12 middle-sensitivity level ChxM[2:0]: 0 = most sensitive (detects
+// through a 14-16 mm panel) .. 7 = least (3-5 mm). The original StackChan uses
+// 3 (8-10 mm); M5Stack notes that more sensitive settings registered head
+// movement near the tilt limit as contact. HL bit 0 (+/-20 % thresholds).
+static uint8_t level_from_sensitivity(int s) {
+  if (s < 1) s = 1;
+  if (s > 10) s = 10;
+  return (uint8_t)(((10 - s) * 7 + 4) / 9);   // 10->0, 6->3, 1->7
+}
 
 static bool     g_detected = false;
 static uint8_t  g_level[3] = {0, 0, 0};   // zones 1..3 (front..back per the original firmware); 0 none .. 3 high
@@ -52,12 +58,23 @@ void head_sensor_init() {
   wr(SI12T_REG_CTRL, 0x0F);
   wr(SI12T_REG_CTRL, 0x07);
   wr(SI12T_REG_CFG, 0x22);
-  uint8_t sens = (uint8_t)((SENS_LEVEL << 4) | SENS_LEVEL);   // 0x33
+  uint8_t lv = level_from_sensitivity(pet_reaction_sensitivity());
+  uint8_t sens = (uint8_t)((lv << 4) | lv);   // 0x33 at the default sensitivity
   for (uint8_t reg = SI12T_REG_SEN1; reg <= SI12T_REG_SEN1 + 4; reg++) wr(reg, sens);            // 0x02..0x06
   delay(200);   // the original waits before the first read
 
   g_detected = true;
-  Serial.println("[head] Si12T head sensor ready (3 zones)");
+  Serial.printf("[head] Si12T head sensor ready (3 zones, level %u)\n", lv);
+}
+
+bool head_sensor_is_detected() { return g_detected; }
+
+void head_sensor_set_sensitivity(int sensitivity) {
+  if (!g_detected) return;
+  uint8_t lv = level_from_sensitivity(sensitivity);
+  uint8_t sens = (uint8_t)((lv << 4) | lv);
+  for (uint8_t reg = SI12T_REG_SEN1; reg <= SI12T_REG_SEN1 + 4; reg++) wr(reg, sens);
+  Serial.printf("[head] sensitivity %d -> level %u\n", sensitivity, lv);
 }
 
 void head_sensor_tick() {

@@ -4,10 +4,9 @@
 #include <Arduino.h>
 
 // SCREEN touch (LCD touch panel) interactions — not the head sensor
-// (see HeadSensor.h). Complements the IMU / head-sensor pet reaction:
+// (see HeadSensor.h):
 //   * look-toward-touch — eyes glance toward wherever you touch the screen,
-//   * stroke-to-pet — rubbing the screen (accumulated drag distance, not a quick
-//     flick or tap) triggers the shared happy "pet" reaction.
+//   (Petting is detected only by the head sensor, never by the screen.)
 //
 // Polled from loop(); reads M5.Touch state that M5.update() refreshed. Does NOT
 // consume touches — the existing mod tap/flick handling in loop() still runs.

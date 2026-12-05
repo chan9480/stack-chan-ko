@@ -336,17 +336,17 @@
   function loadPet() {
     fetch('/pet_get').then(r => r.json()).then(d => {
       $('petEnabled').checked = !!d.enabled;
-      $('petSens').value = d.sensitivity; $('petSensVal').textContent = d.sensitivity;
+      $('petSens').value = d.headSensitivity; $('petSensVal').textContent = d.headSensitivity;
       $('petSpeak').checked = !!d.speakOnPet;
       $('petPrompts').value = arrToLines(d.prompts);
-      $('petDetect').innerHTML = d.detected ? 'IMU 감지됨 ✓' : '<b style="color:#cc2222">IMU 미감지</b>';
+      $('petDetect').innerHTML = d.detected ? '머리 센서 감지됨 ✓' : '<b style="color:#cc2222">머리 센서 미감지</b> (StackChan 몸체가 아니면 쓰다듬기를 쓸 수 없어요)';
     }).catch(e => setStatus($('petStatus'), '로드 실패: ' + e, false));
   }
   $('petSens').addEventListener('input', () => $('petSensVal').textContent = $('petSens').value);
   $('petSaveBtn').addEventListener('click', () => {
     const obj = {
       enabled: $('petEnabled').checked,
-      sensitivity: parseInt($('petSens').value, 10),
+      headSensitivity: parseInt($('petSens').value, 10),
       speakOnPet: $('petSpeak').checked,
       prompts: linesToArr($('petPrompts').value),
     };
@@ -360,15 +360,11 @@
   function loadScreenTouch() {
     fetch('/screen_touch_get').then(r => r.json()).then(d => {
       $('screenTouchLook').checked = !!d.lookEnabled;
-      $('screenTouchStroke').checked = !!d.strokeEnabled;
-      $('screenTouchThresh').value = d.strokeThreshold;
     }).catch(e => setStatus($('screenTouchStatus'), '로드 실패: ' + e, false));
   }
   $('screenTouchSaveBtn').addEventListener('click', () => {
     const obj = {
       lookEnabled: $('screenTouchLook').checked,
-      strokeEnabled: $('screenTouchStroke').checked,
-      strokeThreshold: parseInt($('screenTouchThresh').value, 10),
     };
     setStatus($('screenTouchStatus'), '저장 중...', true);
     postJson('/screen_touch_set', obj)
@@ -468,7 +464,7 @@
   });
 
   // ---------- 효과음 (SFX) ----------
-  const SFX_EVENTS = [['', '(없음·음성전용)'], ['pet', '쓰담'], ['approach', '다가옴'], ['boot', '부팅'], ['alarm', '알람'],
+  const SFX_EVENTS = [['', '(없음·음성전용)'], ['pet', '쓰담'], ['shake', '흔들림'], ['approach', '다가옴'], ['boot', '부팅'], ['alarm', '알람'],
     ['happy', '기쁨'], ['sad', '슬픔'], ['angry', '화남'], ['doubt', '의심'], ['sleepy', '졸림'], ['neutral', '중립'],
     ['sleep', '취침'], ['wake', '기상'], ['surprise', '깜짝'], ['charge', '충전'], ['low', '배터리부족']];
   let g_motionNames = [];   // /motions_get 에서 채움(사운드에 연동할 모션 선택지)
@@ -674,6 +670,31 @@
   loadProx();
   loadTalk();
   loadPet();
+
+  // ---------- 몸체 흔들림 반응 (IMU) ----------
+  function loadShake() {
+    fetch('/shake_get').then(r => r.json()).then(d => {
+      $('shakeEnabled').checked = !!d.enabled;
+      $('shakeSens').value = d.sensitivity; $('shakeSensVal').textContent = d.sensitivity;
+      $('shakeSpeak').checked = !!d.speak;
+      $('shakePrompts').value = arrToLines(d.prompts);
+      $('shakeDetect').innerHTML = d.detected ? '가속도 센서 감지됨 ✓' : '<b style="color:#cc2222">가속도 센서 미감지</b>';
+    }).catch(e => setStatus($('shakeStatus'), '로드 실패: ' + e, false));
+  }
+  $('shakeSens').addEventListener('input', () => $('shakeSensVal').textContent = $('shakeSens').value);
+  $('shakeSaveBtn').addEventListener('click', () => {
+    const obj = {
+      enabled: $('shakeEnabled').checked,
+      sensitivity: parseInt($('shakeSens').value, 10),
+      speak: $('shakeSpeak').checked,
+      prompts: linesToArr($('shakePrompts').value),
+    };
+    setStatus($('shakeStatus'), '저장 중...', true);
+    postJson('/shake_set', obj)
+      .then(o => setStatus($('shakeStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
+      .catch(e => setStatus($('shakeStatus'), '실패: ' + e, false));
+  });
+  loadShake();
   loadScreenTouch();
   loadBatt();
   loadNight();

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>스택짱 설정</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script src="settings.js?v=14" defer></script>
+  <script src="settings.js?v=15" defer></script>
   <style>
     html { font-size: 16px; }
     body { font-family: Arial, sans-serif; margin: 0.8em; background: #f4f5f7; color: #222; }
@@ -256,12 +256,12 @@
 
   <!-- ============ 쓰담 반응 ============ -->
   <details>
-    <summary>쓰다듬기 반응 (머리 센서 · 몸체 흔들림)</summary>
+    <summary>쓰다듬기 반응 (머리 센서)</summary>
     <div class="body">
       <div id="petDetect" class="note"></div>
       <label><input type="checkbox" id="petEnabled"> 쓰담 반응 켜기</label>
       <div class="inline-range" style="margin-top:0.6em">
-        <span style="min-width:5em">민감도</span>
+        <span style="min-width:5em">머리 센서 민감도</span>
         <input type="range" id="petSens" min="1" max="10" step="1">
         <span id="petSensVal" class="big">--</span>
       </div>
@@ -270,20 +270,38 @@
       <textarea id="petPrompts" style="height:5em"></textarea>
       <button type="button" id="petSaveBtn">쓰담 설정 저장</button>
       <div id="petStatus" class="status"></div>
+      <p class="note">쓰다듬기는 <b>머리 위 센서</b>로만 감지합니다. 머리를 앞뒤로 쓸거나 손을 1초 넘게 올려 두면 반응합니다. 민감도 6이 원본 StackChan과 같은 값이고, 높일수록 살짝만 닿아도 반응합니다 (너무 높으면 고개 움직임에도 반응할 수 있어요). 저장하면 바로 적용됩니다.</p>
+    </div>
+  </details>
+
+  <!-- ============ 몸체 흔들림 반응 ============ -->
+  <details>
+    <summary>몸체 흔들림 반응 (들어 올리기 · 흔들기)</summary>
+    <div class="body">
+      <div id="shakeDetect" class="note"></div>
+      <label><input type="checkbox" id="shakeEnabled"> 흔들림 반응 켜기</label>
+      <div class="inline-range" style="margin-top:0.6em">
+        <span style="min-width:5em">민감도</span>
+        <input type="range" id="shakeSens" min="1" max="10" step="1">
+        <span id="shakeSensVal" class="big">--</span>
+      </div>
+      <label style="font-weight:normal"><input type="checkbox" id="shakeSpeak"> 흔들릴 때 가끔 말도 하기</label>
+      <label for="shakePrompts">흔들림 반응 멘트 (한 줄에 하나)</label>
+      <textarea id="shakePrompts" style="height:5em"></textarea>
+      <button type="button" id="shakeSaveBtn">흔들림 설정 저장</button>
+      <div id="shakeStatus" class="status"></div>
+      <p class="note">몸체 안의 가속도 센서로 로봇을 들어 올리거나 흔드는 것을 감지해 놀란 표정을 짓습니다. 쓰다듬기와는 별개이며 기본은 꺼져 있습니다. 로봇이 스스로 고개를 움직이거나 말하는 동안은 무시합니다. 효과음은 "효과음" 설정에서 상황 "흔들림"에 연결할 수 있습니다.</p>
     </div>
   </details>
 
   <!-- ============ 터치 반응 ============ -->
   <details>
-    <summary>화면 터치 반응 (화면 쓰담 · 시선 따라가기)</summary>
+    <summary>화면 터치 반응 (시선 따라가기)</summary>
     <div class="body">
       <label style="font-weight:normal"><input type="checkbox" id="screenTouchLook"> 화면을 누른 쪽을 바라보기</label>
-      <label style="font-weight:normal"><input type="checkbox" id="screenTouchStroke"> 화면 쓰다듬으면 좋아하기</label>
-      <label>쓰담 인식 민감도 (드래그 거리, 작을수록 민감)</label>
-      <input type="number" id="screenTouchThresh" min="20" max="800">
       <button type="button" id="screenTouchSaveBtn">화면 터치 설정 저장</button>
       <div id="screenTouchStatus" class="status"></div>
-      <p class="note">화면 쓰담은 위 "쓰다듬기 반응"의 표정/멘트를 함께 사용합니다. 머리 센서와는 별개입니다.</p>
+      <p class="note">화면을 문질러도 쓰다듬기로 반응하지 않습니다 (쓰다듬기는 머리 센서 전용). 화면을 짧게 누르면 듣기 시작/중지, 길게 옆으로 쓸면 모드 전환입니다.</p>
     </div>
   </details>
 

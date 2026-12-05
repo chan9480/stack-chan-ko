@@ -16,6 +16,10 @@
 
 void   head_sensor_init();
 void   head_sensor_tick();
+bool   head_sensor_is_detected();
+// 1..10 (higher = more sensitive) -> Si12T middle-sensitivity level 7..0.
+// 6 maps to level 3, the original StackChan setting. Applied immediately.
+void   head_sensor_set_sensitivity(int sensitivity);
 String head_sensor_debug_json();   // peaks since the last call (tuning)
 String head_sensor_get_json();   // {"detected":..,"left":0-3,"middle":0-3,"right":0-3,"strokes":n}
 

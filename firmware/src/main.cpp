@@ -19,6 +19,7 @@
 #include "ScreenTouch.h"
 #include "WakeWordRt.h"
 #include "HeadSensor.h"
+#include "BodyShake.h"
 #include "BatteryReaction.h"
 #include "NightMode.h"
 #include "Proximity.h"
@@ -713,7 +714,8 @@ void setup()
   idle_talk_init();
   pet_reaction_init();
   screen_touch_init();
-  head_sensor_init();
+  head_sensor_init();   // after pet_reaction_init(): uses its sensitivity
+  body_shake_init();
   wakeword_rt_init();
   battery_reaction_init();
   night_mode_init();
@@ -740,7 +742,7 @@ void loop()
   // internal-I2C access (proximity LTR-553, IMU, backlight) stays serialized
   // with the framework and never races on the shared bus. Each is self-throttled.
   proximity_tick();
-  pet_reaction_tick();
+  body_shake_tick();   // body lifted / shaken (IMU) — separate from petting
   screen_touch_tick();
   head_sensor_tick();   // StackChan body HEAD sensor (Si12T) → pet reaction
   battery_reaction_tick();

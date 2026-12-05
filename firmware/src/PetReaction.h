@@ -3,20 +3,20 @@
 
 #include <Arduino.h>
 
-// "쓰다듬으면 반응" — uses the CoreS3 built-in IMU (BMI270) to detect being
-// picked up / patted / stroked (movement energy), and reacts like a happy pet:
-// Happy expression + wiggle gesture, and optionally a short delighted remark.
+// "쓰다듬으면 반응" — petting is detected ONLY by the StackChan head sensor
+// (HeadSensor.cpp). Reaction: Happy expression + wiggle gesture + "pet" sound,
+// and optionally a short delighted remark.
 //
-// Polled from loop() so IMU I2C reads stay serialized with M5.update(). Tunable
-// from the web UI (/pet_get, /pet_set), persisted to SPIFFS (/petreaction.json).
-// Disables itself gracefully if no IMU is present.
+// Every setting here applies to the head sensor: enabled, sensitivity (1..10,
+// mapped to the sensor level), speak-on-pet and the remark lines. Tunable from
+// the web UI (/pet_get, /pet_set), persisted to SPIFFS (/petreaction.json).
+// Lifting / shaking the body is a separate reaction (BodyShake.h).
 
 void   pet_reaction_init();
-void   pet_reaction_tick();   // poll from loop() (IMU lift/stroke)
-bool   pet_reaction_fire();   // run the happy reaction now (shared by IMU, HEAD sensor and SCREEN stroke);
-                              // respects enabled + cooldown. Returns true if it fired.
+bool   pet_reaction_fire();          // run the happy reaction now (head sensor only);
+                                     // respects enabled + cooldown. Returns true if it fired.
+int    pet_reaction_sensitivity();   // 1..10, for the head sensor level
 String pet_reaction_get_json();
-String pet_reaction_debug_json();   // live detector stats since the last call (tuning)
 bool   pet_reaction_set_json(const String& json);
 
 #endif  // _PET_REACTION_H

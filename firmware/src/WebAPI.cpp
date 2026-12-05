@@ -22,6 +22,7 @@
 #include "mod/PhotoFrame/PhotoFrameMod.h"
 #include "WakeWordRt.h"
 #include "HeadSensor.h"
+#include "BodyShake.h"
 #include <WiFi.h>
 #include <esp_system.h>
 #if defined(REALTIME_API)
@@ -793,7 +794,12 @@ void init_web_server(void)
   server.on("/talk_get", handle_talk_get);
   server.on("/status", handle_status);
   server.on("/head_sensor_debug", []() { server.send(200, "application/json", head_sensor_debug_json()); });
-  server.on("/pet_debug", []() { server.send(200, "application/json", pet_reaction_debug_json()); });
+  server.on("/shake_debug", []() { server.send(200, "application/json", body_shake_debug_json()); });
+  server.on("/shake_get", []() { server.send(200, "application/json", body_shake_get_json()); });
+  server.on("/shake_set", HTTP_POST, []() {
+    if (body_shake_set_json(server.arg("plain"))) server.send(200, "text/plain", "ok");
+    else server.send(400, "text/plain", "invalid JSON or write failed");
+  });
   server.on("/wakeword_get", handle_wakeword_get);
   server.on("/wakeword_set", handle_wakeword_set);
   server.on("/wakeword_register", handle_wakeword_register);
