@@ -80,6 +80,11 @@ class RealtimeProviderContractTests(unittest.TestCase):
         self.assertIn("realtimeInputStreamOpen", source)
         self.assertIn("M5.Speaker.begin();", source)
 
+    def test_gemini_tls_trusts_the_google_ca_bundle(self):
+        roots = (ROOT / "firmware/src/rootCA/rootCAgoogleGemini.h").read_text()
+        self.assertIn("https://pki.goog/roots.pem", roots)
+        self.assertGreaterEqual(roots.count("BEGIN CERTIFICATE"), 20)
+
 
 if __name__ == "__main__":
     unittest.main()

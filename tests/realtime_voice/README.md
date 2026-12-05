@@ -56,3 +56,8 @@ audio part in a model turn, and handle `turnComplete` even when that same frame
 also contains the final audio chunk. A robot-side check still needs a person to
 say a short phrase (for example “안녕?”), stop speaking, and confirm the answer
 plays after the silence threshold.
+
+Gemini TLS uses Google's published CA roots bundle in
+`firmware/src/rootCA/rootCAgoogleGemini.h`. Google changes issuing CAs and
+certificate types, so keep that bundle refreshed from `https://pki.goog/roots.pem`
+and verify a live Gemini endpoint before shipping a firmware update.
