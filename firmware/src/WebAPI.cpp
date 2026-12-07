@@ -5,10 +5,10 @@
 #include "llm/ChatGPT/ChatGPT.h"
 #include "llm/ChatGPT/FunctionCall.h"
 #include "Robot.h"
+#include "share/Version.h"
 #include "MySchedule.h"
 #include "Volume.h"
 #include "IdleMotion.h"
-#include "IdleTalk.h"
 #include "PetReaction.h"
 #include "ScreenTouch.h"
 #include "BatteryReaction.h"
@@ -20,7 +20,6 @@
 #include "Persona.h"
 #include "Sfx.h"
 #include "mod/PhotoFrame/PhotoFrameMod.h"
-#include "WakeWordRt.h"
 #include "HeadSensor.h"
 #include "BodyShake.h"
 #include <WiFi.h>
@@ -277,30 +276,6 @@ void handle_idle_set() {
     server.send(400, "text/plain", "invalid JSON or write failed");
 }
 
-// ---- Proximity sensor (eyes grow) ------------------------------------------
-void handle_prox_get() {
-  server.send(200, "application/json", proximity_get_json());
-}
-void handle_prox_set() {
-  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
-  if (proximity_set_json(server.arg("plain")))
-    server.send(200, "text/plain", "ok");
-  else
-    server.send(400, "text/plain", "invalid JSON or write failed");
-}
-
-// ---- Idle talk (proactive speech / jokes / greet on approach) --------------
-void handle_talk_get() {
-  server.send(200, "application/json", idle_talk_get_json());
-}
-void handle_talk_set() {
-  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
-  if (idle_talk_set_json(server.arg("plain")))
-    server.send(200, "text/plain", "ok");
-  else
-    server.send(400, "text/plain", "invalid JSON or write failed");
-}
-
 // ---- Status panel ----------------------------------------------------------
 static const char* status_reset_reason() {
   switch (esp_reset_reason()) {
@@ -328,6 +303,7 @@ void handle_status() {
     // Mods do not carry names; the AI flag is what gates pet/idle-talk/touch.
     doc["mode"] = g_inAiMod ? "AI 대화" : "다른 모드 (상태/포토프레임/RoboEyes) — 쓰다듬기·말걸기 꺼짐";
   }
+  doc["fwVersion"] = FW_VERSION;
   doc["nightSleeping"] = night_mode_is_sleeping();
   doc["wifiRssi"] = WiFi.RSSI();
   doc["ip"] = WiFi.localIP().toString();
@@ -348,32 +324,17 @@ void handle_status() {
     doc["memoryEnabled"] = rt->enableMemory();
   }
 #endif
+#if defined(USE_SERVO)
+  if (robot && robot->servo) {
+    doc["servoType"] = robot->servo->servoType();
+    doc["torqueReleased"] = robot->servo->torqueReleased();
+  }
+#endif
   DynamicJsonDocument ht(192);
   deserializeJson(ht, head_sensor_get_json());
   doc["headSensor"] = ht.as<JsonObject>();
-  DynamicJsonDocument ww(256);
-  deserializeJson(ww, wakeword_rt_get_json());
-  doc["wakeword"] = ww.as<JsonObject>();
   String out; serializeJson(doc, out);
   server.send(200, "application/json", out);
-}
-
-// ---- Wake word -------------------------------------------------------------
-void handle_wakeword_get() { server.send(200, "application/json", wakeword_rt_get_json()); }
-void handle_wakeword_set() {
-  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
-  if (wakeword_rt_set_json(server.arg("plain"))) server.send(200, "text/plain", "ok");
-  else server.send(400, "text/plain", "invalid JSON");
-}
-void handle_wakeword_register() {
-  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
-  wakeword_rt_request_register();
-  server.send(200, "text/plain", "armed");
-}
-void handle_wakeword_clear() {
-  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
-  wakeword_rt_clear();
-  server.send(200, "text/plain", "cleared");
 }
 
 // ---- Pet reaction (IMU stroke/lift) ----------------------------------------
@@ -771,7 +732,7 @@ void init_web_server(void)
   // Files
   //
   server.on("/", handleRoot);
-  // Unified settings page (persona + schedule + volume + idle motion + proximity + wifi)
+  // Unified settings page (persona + schedule + volume + idle motion + wifi)
   server.on("/settings.html", handle_settings_html);
   server.on("/settings.js", handle_settings_js);
   // Legacy URLs now redirect to the unified page so old bookmarks still work.
@@ -787,11 +748,7 @@ void init_web_server(void)
   // Idle motion
   server.on("/idle_get", handle_idle_get);
   server.on("/idle_set", HTTP_POST, handle_idle_set);
-  // Proximity sensor
-  server.on("/prox_get", handle_prox_get);
-  server.on("/prox_set", HTTP_POST, handle_prox_set);
   // Idle talk / pet reaction / night mode
-  server.on("/talk_get", handle_talk_get);
   server.on("/status", handle_status);
   server.on("/head_sensor_debug", []() { server.send(200, "application/json", head_sensor_debug_json()); });
   server.on("/shake_debug", []() { server.send(200, "application/json", body_shake_debug_json()); });
@@ -800,11 +757,6 @@ void init_web_server(void)
     if (body_shake_set_json(server.arg("plain"))) server.send(200, "text/plain", "ok");
     else server.send(400, "text/plain", "invalid JSON or write failed");
   });
-  server.on("/wakeword_get", handle_wakeword_get);
-  server.on("/wakeword_set", handle_wakeword_set);
-  server.on("/wakeword_register", handle_wakeword_register);
-  server.on("/wakeword_clear", handle_wakeword_clear);
-  server.on("/talk_set", HTTP_POST, handle_talk_set);
   server.on("/pet_get", handle_pet_get);
   server.on("/pet_set", HTTP_POST, handle_pet_set);
   server.on("/screen_touch_get", handle_screen_touch_get);

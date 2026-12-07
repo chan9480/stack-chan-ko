@@ -86,6 +86,15 @@ public:
     portTickType checkRealtimeRecordTimeout();
     bool isRealtimeRecording() {return realtime_recording;};
 
+    // The mic re-opens after Stack-chan's reply ONLY in a conversation the user
+    // started (head double tap). Replies to proactive lines (pet/fall/battery
+    // remarks, bedtime greeting, schedules, camera) leave the mic off.
+    // Ends on the user's double tap, the 30 s listening timeout, or sleep.
+    volatile bool userConversation = false;
+    void beginUserConversation() { userConversation = true; startRealtimeRecord(); }
+    void endUserConversation()   { userConversation = false; stopRealtimeRecord(); }
+    void resumeRecordIfUserConversation() { if (userConversation) startRealtimeRecord(); }
+
     int base64_decode(const char* input, int size, char* output);
     void hexdump(const void *mem, uint32_t len, uint8_t cols = 16);
     void streamAudioDelta(String& delta);

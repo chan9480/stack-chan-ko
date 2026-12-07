@@ -3,25 +3,18 @@
 
 #include <Arduino.h>
 
-// Proximity reaction using the M5Stack CoreS3 built-in LTR-553ALS sensor
-// (internal I2C, address 0x23 — no extra hardware required).
+// Sensor access only for the M5Stack CoreS3 built-in LTR-553ALS proximity
+// sensor (internal I2C, address 0x23). There is intentionally NO reaction and
+// NO web UI: the former "가까이 가면 반응" feature (eyes grow / surprise /
+// greet on approach) was removed on 2026-12-07 at the user's request. Code
+// that needs proximity in the future can call proximity_read_raw().
 //
-// When something approaches:
-//   * the eyes grow proportionally to closeness (setEyeRadiusScale),
-//   * crossing the "very near" threshold triggers a one-shot surprised reaction
-//     (Doubt expression + quick gesture).
-//
-// Thresholds are tunable from the web UI (/prox_get, /prox_set) and persisted to
-// SPIFFS (/proximity.json). /prox_get also reports the live raw sensor value and
-// whether the sensor was detected, so thresholds can be tuned by watching the
-// number on the device's actual desk distance.
-//
-// If the sensor is not detected at init (wrong part id / I2C silent), the feature
-// disables itself gracefully and eyes stay at normal size.
+// Internal-I2C access must stay on the loop task (serialized with
+// M5.update(), the IMU and the head sensor), and must not run while the
+// camera owns the bus (camera_is_busy()).
 
-void   proximity_init();                 // probe sensor (call after avatar ready)
-void   proximity_tick();                 // poll from loop() — serialized with M5.update()
-String proximity_get_json();             // config + live raw value (served by /prox_get)
-bool   proximity_set_json(const String& json);  // apply + persist (served by /prox_set)
+void proximity_init();             // probe + configure the sensor (PS active mode)
+bool proximity_is_detected();
+int  proximity_read_raw();         // 0..2047, larger = closer; -1 if absent/busy
 
 #endif  // _PROXIMITY_H

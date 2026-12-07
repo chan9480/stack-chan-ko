@@ -3,6 +3,9 @@
 
 ![](../images/gpt4o_camera.jpg)
 
+> **stack-chan-ko realtime build**: build the `m5stack-cores3-realtime-camera` environment. It captures a photo, sends it to the selected provider (OpenAI/Gemini) for a short description and injects that into the live conversation. A capture is currently started with the web API `POST /look` (body: an optional hint). The "touch the forehead" / "touch the camera image" notes below describe the upstream non-realtime build.
+
+
 As shown in this photo, you can capture an object with the camera, touch the forehead and start a conversation, allowing you to ask questions such as "What is this?"
 
 Select the camera-image description API in `Copy-to-SD/app/AiStackChanEx/SC_ExConfig.yaml`:
@@ -25,7 +28,6 @@ See [`tests/vision_api/README.md`](./../tests/vision_api/README.md) for API requ
 >   -DARDUINO_M5STACK_CORES3
 >   ;-DENABLE_CAMERA
 >   ;-DENABLE_FACE_DETECT
->   -DENABLE_WAKEWORD
 > ```
 >
 > If you want to turn off the camera during execution, touch the camera image on the LCD. The camera image will no longer be displayed and you will be able to talk normally without image input.

@@ -14,10 +14,8 @@
 #include "Volume.h"
 #include "Gesture.h"
 #include "IdleMotion.h"
-#include "IdleTalk.h"
 #include "PetReaction.h"
 #include "ScreenTouch.h"
-#include "WakeWordRt.h"
 #include "HeadSensor.h"
 #include "BodyShake.h"
 #include "BatteryReaction.h"
@@ -190,10 +188,11 @@ void servo(void *args)
     {
       tgtX = 0; tgtY = 0;
     }
-    else if(!idle_motion_enabled() && !idle_motion_held() &&
+    else if(!idle_motion_motion_enabled() && !idle_motion_held() &&
             !(robot && robot->llm && robot->llm->isSpeaking()))
     {
-      // "자동 움직임" off: keep the head still (front) while idle. A screen
+      // "행동" (motor idle motion) off: keep the head still (front) while idle,
+      // even if the eyes wander on screen ("표정"). A screen
       // touch or a reaction (idle_motion_hold) and speech still move it.
       tgtX = 0; tgtY = 0;
     }
@@ -212,6 +211,10 @@ void servo(void *args)
       prevTgtX = tgtX; prevTgtY = tgtY;
       g_servoSelfMoveUntil = millis() + 1200;   // move + settle
     }
+
+    // Head still for 300 ms and no gesture running → release torque (SCS only).
+    robot->servo->releaseTorqueIfIdle(300, idle_motion_torque_release() &&
+                                           millis() >= gesture_suppress_until);
 #endif
     delay(200);
   }
@@ -324,18 +327,41 @@ ModBase* init_mod(void)
 }
 
 
-void sw_tone()
+// Short two-note chime instead of the old flat 1000 Hz beep (users found the
+// beep harsh). Rising = "start / OK", falling = "stop listening".
+static void play_chime(const uint16_t* freq, const uint16_t* ms, int n)
 {
   enterMutexAudio();
   M5.Mic.end();
   M5.Speaker.begin();
   delay(300);     // AtomS3Rはこのdelayがないと鳴らないときがある
-  M5.Speaker.tone(1000, 100);
-  delay(500);
+  // Own virtual channel at half volume (255 = full): the chime felt too loud.
+  // Master volume (user setting) still applies on top; other sounds unchanged.
+  static constexpr uint8_t CHIME_CH = 7;
+  M5.Speaker.setChannelVolume(CHIME_CH, 128);
+  for (int i = 0; i < n; i++) {
+    M5.Speaker.tone(freq[i], ms[i], CHIME_CH);
+    delay(ms[i] + 10);
+  }
+  delay(150);
 
   M5.Speaker.end();
   M5.Mic.begin();
   exitMutexAudio();
+}
+
+void sw_tone()
+{
+  static const uint16_t f[] = { 1047, 1568 };   // C6 -> G6
+  static const uint16_t d[] = {   70,  110 };
+  play_chime(f, d, 2);
+}
+
+void sw_tone_off()
+{
+  static const uint16_t f[] = { 1568, 1047 };   // G6 -> C6
+  static const uint16_t d[] = {   70,  110 };
+  play_chime(f, d, 2);
 }
   
 void alarm_tone()
@@ -496,6 +522,11 @@ void setup()
 #endif
   cfg.serial_baudrate = 115200;   //M5Unified 0.1.17からデフォルトが0になったため設定
   M5.begin(cfg);
+
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+  // USB シリアル未読時の送信待ちで音声処理を止めない。(upstream ronron-gh #48)
+  Serial.setTxTimeoutMs(0);
+#endif
 
   /// シリアル出力のログレベルを VERBOSEに設定
   //M5.Log.setLogLevel(m5::log_target_serial, ESP_LOG_VERBOSE);
@@ -709,21 +740,16 @@ void setup()
   // from the settings web page. Needs avatar + robot ready (done above).
   idle_motion_init();
 
-  // Proximity reaction (eyes grow as something approaches; surprise when close).
-  // Uses the CoreS3 built-in LTR-553 sensor on the internal I2C bus. Disables
-  // itself gracefully if the sensor is not detected.
+  // Proximity sensor (CoreS3 built-in LTR-553): access only, no reaction/UI.
   proximity_init();
 
   // Lifelike extras:
-  //  - proactive talk when idle / jokes / greet-on-approach  (online realtime)
   //  - "pet me" reaction via the IMU (pick up / stroke)
   //  - night mode: dim screen, sleepy bias, bedtime greeting
-  idle_talk_init();
   pet_reaction_init();
   screen_touch_init();
   head_sensor_init();   // after pet_reaction_init(): uses its sensitivity
   body_shake_init();
-  wakeword_rt_init();
   battery_reaction_init();
   night_mode_init();
   roboeyes_eyecolor_init();   // 감정별 눈 그라데이션 색(SPIFFS) 로드
@@ -746,18 +772,16 @@ void loop()
   //get_elapsed_time_micro("M5.update time");
 
   // Sensor polling — kept on the main loop (right after M5.update) so all
-  // internal-I2C access (proximity LTR-553, IMU, backlight) stays serialized
+  // internal-I2C access (head sensor, IMU, backlight) stays serialized
   // with the framework and never races on the shared bus. Each is self-throttled.
-  proximity_tick();
   pet_reaction_tick(); // delayed "pet" sound (face first)
   body_shake_tick();   // body lifted / shaken (IMU) — separate from petting
   reaction_expression_tick();   // return reaction faces to Neutral
   screen_touch_tick();
   head_sensor_tick();   // StackChan body HEAD sensor (Si12T) → pet reaction
+  if (head_sensor_take_double_tap()) get_current_mod()->head_double_tapped();
   battery_reaction_tick();
   night_mode_tick();
-  idle_talk_tick();   // proactive speech (kept on main loop for WS-write safety)
-  wakeword_rt_tick(); // wake word → start listening (mic serialized by mutexAudio)
 
   ModBase* mod = get_current_mod();
   mod->idle();

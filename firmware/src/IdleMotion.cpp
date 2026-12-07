@@ -28,7 +28,9 @@ static const Expression IDLE_EXPR[] = {
 #define IDLE_EXPR_COUNT 6
 
 struct IdleConfig {
-    bool enabled        = true;
+    // "혼자 움직임" is split by what moves (web: 표정 / 행동):
+    bool faceEnabled    = true;  // 표정: screen only — idle expressions, eye wander, breathing
+    bool motionEnabled  = true;  // 행동: motors — idle head gestures, head following the eyes
     int  minIntervalSec = 4;     // min seconds between idle actions
     int  maxIntervalSec = 12;    // max seconds between idle actions
     int  quietAfterSec  = 3;     // stay calm this long after speech ends
@@ -38,6 +40,8 @@ struct IdleConfig {
     bool blinkEnabled   = true;  // occasional blink
     int  blinkMinSec    = 3;
     int  blinkMaxSec    = 9;
+    bool breath         = true;  // on-screen eye breathing + micro-saccades (no servo)
+    bool torqueRelease  = true;  // release servo torque when the head is still (SCS only)
     // weights for [Neutral, Happy, Sleepy, Doubt, Sad, Angry]
     int  exprWeights[IDLE_EXPR_COUNT] = { 5, 6, 2, 3, 1, 1 };
 };
@@ -51,13 +55,30 @@ void idle_motion_hold(uint32_t ms) {
     if (until > g_holdUntil) g_holdUntil = until;
 }
 
-bool idle_motion_enabled() {
-    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.enabled; portEXIT_CRITICAL(&g_cfgMux); return v;
+bool idle_motion_face_enabled() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.faceEnabled; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_motion_enabled() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.motionEnabled; portEXIT_CRITICAL(&g_cfgMux); return v;
 }
 bool idle_motion_gaze_wander() {
-    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.enabled && g_cfg.gazeWander; portEXIT_CRITICAL(&g_cfgMux); return v;
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.faceEnabled && g_cfg.gazeWander; portEXIT_CRITICAL(&g_cfgMux); return v;
 }
 bool idle_motion_held() { return (int32_t)(millis() - g_holdUntil) < 0; }
+bool idle_motion_breath() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.faceEnabled && g_cfg.breath; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_torque_release() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.torqueRelease; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_blink(int* minSec, int* maxSec) {
+    portENTER_CRITICAL(&g_cfgMux);
+    bool v = g_cfg.blinkEnabled;   // blinking is silent and looks alive: not tied to 표정/행동
+    if (minSec) *minSec = g_cfg.blinkMinSec;
+    if (maxSec) *maxSec = g_cfg.blinkMaxSec;
+    portEXIT_CRITICAL(&g_cfgMux);
+    return v;
+}
 
 static void clampConfig(IdleConfig& c) {
     if (c.minIntervalSec < 1)  c.minIntervalSec = 1;
@@ -88,7 +109,10 @@ static void load_from_spiffs() {
         return;
     }
     IdleConfig c;
-    c.enabled        = doc["enabled"]        | c.enabled;
+    // Older files have a single "enabled" (자동 움직임): it seeds both switches.
+    bool legacy      = doc["enabled"]        | true;
+    c.faceEnabled    = doc["faceEnabled"]    | legacy;
+    c.motionEnabled  = doc["motionEnabled"]  | legacy;
     c.minIntervalSec = doc["minIntervalSec"] | c.minIntervalSec;
     c.maxIntervalSec = doc["maxIntervalSec"] | c.maxIntervalSec;
     c.quietAfterSec  = doc["quietAfterSec"]  | c.quietAfterSec;
@@ -98,6 +122,8 @@ static void load_from_spiffs() {
     c.blinkEnabled   = doc["blinkEnabled"]   | c.blinkEnabled;
     c.blinkMinSec    = doc["blinkMinSec"]    | c.blinkMinSec;
     c.blinkMaxSec    = doc["blinkMaxSec"]    | c.blinkMaxSec;
+    c.breath         = doc["breath"]         | c.breath;
+    c.torqueRelease  = doc["torqueRelease"]  | c.torqueRelease;
     JsonArray w = doc["exprWeights"].as<JsonArray>();
     if (!w.isNull()) {
         for (int i = 0; i < IDLE_EXPR_COUNT && i < (int)w.size(); i++) c.exprWeights[i] = w[i];
@@ -111,7 +137,8 @@ static void load_from_spiffs() {
 
 static void buildJson(const IdleConfig& c, String& out) {
     DynamicJsonDocument doc(2048);
-    doc["enabled"]        = c.enabled;
+    doc["faceEnabled"]    = c.faceEnabled;
+    doc["motionEnabled"]  = c.motionEnabled;
     doc["minIntervalSec"] = c.minIntervalSec;
     doc["maxIntervalSec"] = c.maxIntervalSec;
     doc["quietAfterSec"]  = c.quietAfterSec;
@@ -121,6 +148,8 @@ static void buildJson(const IdleConfig& c, String& out) {
     doc["blinkEnabled"]   = c.blinkEnabled;
     doc["blinkMinSec"]    = c.blinkMinSec;
     doc["blinkMaxSec"]    = c.blinkMaxSec;
+    doc["breath"]         = c.breath;
+    doc["torqueRelease"]  = c.torqueRelease;
     JsonArray w = doc.createNestedArray("exprWeights");
     for (int i = 0; i < IDLE_EXPR_COUNT; i++) w.add(c.exprWeights[i]);
     serializeJson(doc, out);
@@ -144,7 +173,9 @@ bool idle_motion_set_json(const String& json) {
     c = g_cfg;
     portEXIT_CRITICAL(&g_cfgMux);
     // apply provided keys over current
-    if (doc.containsKey("enabled"))        c.enabled        = doc["enabled"];
+    if (doc.containsKey("enabled"))        c.faceEnabled = c.motionEnabled = doc["enabled"];   // legacy clients
+    if (doc.containsKey("faceEnabled"))    c.faceEnabled    = doc["faceEnabled"];
+    if (doc.containsKey("motionEnabled"))  c.motionEnabled  = doc["motionEnabled"];
     if (doc.containsKey("minIntervalSec")) c.minIntervalSec = doc["minIntervalSec"];
     if (doc.containsKey("maxIntervalSec")) c.maxIntervalSec = doc["maxIntervalSec"];
     if (doc.containsKey("quietAfterSec"))  c.quietAfterSec  = doc["quietAfterSec"];
@@ -154,6 +185,8 @@ bool idle_motion_set_json(const String& json) {
     if (doc.containsKey("blinkEnabled"))   c.blinkEnabled   = doc["blinkEnabled"];
     if (doc.containsKey("blinkMinSec"))    c.blinkMinSec    = doc["blinkMinSec"];
     if (doc.containsKey("blinkMaxSec"))    c.blinkMaxSec    = doc["blinkMaxSec"];
+    if (doc.containsKey("breath"))         c.breath         = doc["breath"];
+    if (doc.containsKey("torqueRelease"))  c.torqueRelease  = doc["torqueRelease"];
     JsonArray w = doc["exprWeights"].as<JsonArray>();
     if (!w.isNull()) {
         for (int i = 0; i < IDLE_EXPR_COUNT && i < (int)w.size(); i++) c.exprWeights[i] = w[i];
@@ -199,7 +232,6 @@ static bool is_speaking() {
 
 static void idle_task(void* arg) {
     uint32_t nextActionAt = millis() + 2000;
-    uint32_t nextBlinkAt  = millis() + 3000;
     uint32_t lastSpeakMs  = 0;
 
     for (;;) {
@@ -210,7 +242,7 @@ static void idle_task(void* arg) {
         c = g_cfg;
         portEXIT_CRITICAL(&g_cfgMux);
 
-        if (!c.enabled) { lastSpeakMs = millis(); continue; }
+        if (!c.faceEnabled && !c.motionEnabled) { lastSpeakMs = millis(); continue; }
         if (robot == nullptr) continue;
 
         uint32_t now = millis();
@@ -219,20 +251,16 @@ static void idle_task(void* arg) {
         if (is_speaking()) { lastSpeakMs = now; continue; }
         if (now < g_holdUntil) continue;
         if (now < gesture_suppress_until) continue;
+
+        // Blinking is not done here: the AI-mode face (RoboEyes) runs its own
+        // autoblinker from these settings (idle_motion_blink), and keeps
+        // blinking through the post-speech quiet window — it is silent.
+
         if (now - lastSpeakMs < (uint32_t)c.quietAfterSec * 1000UL) continue;
 
         // energy 1..10 scales interval: energy 10 ≈ ×0.5, energy 1 ≈ ×1.5
         float scale = 1.5f - (c.energy - 1) * (1.0f / 9.0f);
         if (scale < 0.2f) scale = 0.2f;
-
-        // --- Blink (cheap, frequent) ---
-        if (c.blinkEnabled && now >= nextBlinkAt) {
-            avatar.setEyeOpenRatio(0.0f);
-            delay(120);
-            avatar.setEyeOpenRatio(1.0f);
-            int span = c.blinkMaxSec - c.blinkMinSec;
-            nextBlinkAt = now + (uint32_t)((c.blinkMinSec + (span > 0 ? (int)random(span) : 0)) * 1000UL);
-        }
 
         // --- Main idle action ---
         if (now >= nextActionAt) {
@@ -240,14 +268,17 @@ static void idle_task(void* arg) {
             int idx = pickExpr(c);
             // At night, mostly look sleepy and move less.
             if (night && random(100) < 70) idx = 2;  // Sleepy
-            avatar.setExpression(IDLE_EXPR[idx]);
-
-            if (c.gazeWander) {
-                float gx = (random(201) - 100) / 100.0f;  // -1.0 .. 1.0
-                float gy = (random(201) - 100) / 100.0f;
-                avatar.setGaze(gy, gx);
+            // 표정 (screen): expression + gaze on the display.
+            if (c.faceEnabled) {
+                avatar.setExpression(IDLE_EXPR[idx]);
+                if (c.gazeWander) {
+                    float gx = (random(201) - 100) / 100.0f;  // -1.0 .. 1.0
+                    float gy = (random(201) - 100) / 100.0f;
+                    avatar.setGaze(gy, gx);
+                }
             }
-            if (c.gestureEnabled) {
+            // 행동 (motors): the matching head gesture.
+            if (c.motionEnabled && c.gestureEnabled) {
                 gesture_play(IDLE_EXPR[idx]);
             }
 

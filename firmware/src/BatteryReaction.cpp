@@ -7,7 +7,6 @@
 #include "Sfx.h"          // 충전/배터리부족 효과음 이벤트(음성토글과 무관)
 #include "Gesture.h"
 #include "IdleMotion.h"
-#include "IdleTalk.h"
 #include "CameraVision.h"
 #include "Robot.h"
 #if defined(REALTIME_API)
@@ -125,7 +124,6 @@ void battery_reaction_tick() {
             reaction_expression(Expression::Happy);
             gesture_play(Expression::Happy);
             idle_motion_hold(2500);
-            idle_talk_note_activity();
             speak(g_chargePrompt);
             Serial.println("[batt] charge-start reaction");
         }

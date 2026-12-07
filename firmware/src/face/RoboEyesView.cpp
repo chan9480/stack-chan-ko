@@ -62,13 +62,18 @@ static inline uint16_t lerp565(uint16_t a, uint16_t b, int t) {
 
 // M5GFX 어댑터: RoboEyes 의 4개 호출을 M5Canvas 스프라이트(PSRAM)에 매핑.
 // color(uint8_t 0/1): 0=배경(검정), 1=눈(세로 그라데이션).
+// ox/oy shift everything drawn (breathing + micro-saccades). Applied only
+// when drawing, never to eyeLxNext/eyeLyNext, so the gaze the head servo
+// follows is unchanged: this liveliness costs no servo motion or noise.
 class M5RoboDisplay {
 public:
   M5Canvas* cv = nullptr;
+  int ox = 0, oy = 0;
   uint16_t pal[2] = { 0x0000, 0x07FF };  // 0=배경(검정), 1=(미사용, 그라데이션이 대체)
   void clearDisplay() { if (cv) cv->fillScreen(pal[0]); }
   void fillRoundRect(int x, int y, int w, int h, int r, uint8_t c) {
     if (!cv) return;
+    x += ox; y += oy;
     if ((c & 1) == 0) { cv->fillRoundRect(x, y, w, h, r, pal[0]); return; }  // 배경/눈꺼풀(검정)은 단색
     if (h <= 0 || w <= 0) return;
     // 눈: y줄마다 위→아래 색을 보간하고, 둥근 모서리 행에서는 좌우 인셋을 계산해
@@ -90,7 +95,9 @@ public:
       cv->drawFastHLine(x + inset, y + j, lw, col);
     }
   }
-  void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3, uint8_t c) { if (cv) cv->fillTriangle(x1, y1, x2, y2, x3, y3, pal[c & 1]); }
+  void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3, uint8_t c) {
+    if (cv) cv->fillTriangle(x1 + ox, y1 + oy, x2 + ox, y2 + oy, x3 + ox, y3 + oy, pal[c & 1]);
+  }
   void display() { /* no-op: RoboEyesView 가 오버레이 합성 후 직접 pushSprite */ }
 };
 
@@ -126,10 +133,24 @@ static const float DOUBT_SQUINT = 0.45f;
 // m5avatar::Expression → RoboEyes 표정.
 // "기본값 리셋 후 적용" — SAD/DOUBT 는 per-eye 높이/위치/idle 조합으로 구성하므로,
 // 다른 표정으로 바뀔 때 반드시 기본값으로 되돌린다.
-// Eye wandering follows the web idle-motion settings ("자동 움직임" and
-// "시선 흔들기"). The head servo follows the eye position, so wandering eyes
-// would also keep moving the head when idle motion is off.
+// Eye wandering follows the web idle-motion settings ("표정" and
+// "시선 두리번거림"). The head servo follows the eye position only while
+// "행동" is on (main.cpp servo task); with it off the eyes may wander on
+// screen while the head stays still.
 static bool eyes_wander_allowed() { return idle_motion_gaze_wander(); }
+// Autoblink follows the web "눈 깜빡임" setting and its interval range.
+// Returns a key that changes whenever the effective setting changes.
+static int apply_autoblink() {
+  int mn = 3, mx = 5;
+  bool on = idle_motion_blink(&mn, &mx);
+  if (on) g_eyes.setAutoblinker(ON, mn, mx > mn ? mx - mn : 0);
+  else    g_eyes.setAutoblinker(OFF);
+  return on ? (mn * 1000 + mx) : -1;
+}
+static int autoblink_key() {
+  int mn = 0, mx = 0;
+  return idle_motion_blink(&mn, &mx) ? (mn * 1000 + mx) : -1;
+}
 static void eyes_idle_default() {
   if (eyes_wander_allowed()) g_eyes.setIdleMode(ON, 2, 2);
   else { g_eyes.setIdleMode(OFF); g_eyes.setPosition(DEFAULT); }
@@ -225,6 +246,8 @@ void roboeyes_view_render() {
   // Re-apply the mood (and thus eye wandering) when the idle setting changes.
   { static bool lastWander = true; bool w = eyes_wander_allowed();
     if (w != lastWander) { lastWander = w; g_lastExpr = -1; } }
+  { static int lastBlink = -2; int k = autoblink_key();
+    if (k != lastBlink && !g_sleeping) { lastBlink = apply_autoblink(); } }
 
   bool sleeping = night_mode_is_night();
   if (sleeping != g_sleeping) {
@@ -235,7 +258,7 @@ void roboeyes_view_render() {
       g_eyes.close();                        // 눈 감김(자는 모습)
       sfx_play_event("sleep");               // 취침 효과음(매핑 시)
     } else {
-      g_eyes.setAutoblinker(ON, 3, 2);
+      apply_autoblink();
       eyes_idle_default();
       g_eyes.open();                         // 깨어남
       g_lastExpr = -1;                       // 표정 재적용
@@ -271,6 +294,21 @@ void roboeyes_view_render() {
     if (!g_sleeping && g_talkLevel > 0.06f) g_eyes.setVFlicker(true, 1 + (int)(g_talkLevel * 3.0f));
     else                                    g_eyes.setVFlicker(false, 0);
 
+    // 숨쉬기(±4 px, 6.6초 주기) + 미세 단속운동(1~3초마다 ±1 px 점프). 그리기에만 적용.
+    // 실기 확인: ±10 px는 너무 많이 움직임. (처음 "안 보임"은 표정 설정이 꺼져 있었던 것)
+    if (!g_sleeping && idle_motion_breath()) {
+      static uint32_t nextSacc = 0;
+      static int sx = 0, sy = 0;
+      uint32_t t = millis();
+      if ((int32_t)(t - nextSacc) >= 0) {
+        sx = (int)random(-1, 2); sy = (int)random(-1, 2);
+        nextSacc = t + 1000 + (uint32_t)random(2000);
+      }
+      int by = (int)lroundf(4.0f * sinf((t % 6600) * (2.0f * PI / 6600.0f)));
+      g_disp.ox = sx; g_disp.oy = by + sy;
+    } else {
+      g_disp.ox = 0; g_disp.oy = 0;
+    }
     g_eyes.drawEyes();                        // 눈 그리기(어댑터 display()=no-op → push 안 함)
 
     // 시선↔서보: 눈 목표 위치 → avatar gaze. 서보 태스크가 servo_home=false(발화 중)일 때

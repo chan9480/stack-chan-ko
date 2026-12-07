@@ -1,20 +1,26 @@
-# Function Calling
+# Function Calling (tools the AI can use)
 
-- [About Function Calling](#about-function-calling)
-- [Functions that can be called with Function Calling](#functions-that-can-be-called-with-function-calling)
+With Function Calling the LLM picks a predefined function (tool) and its arguments; the robot runs it and returns the result to the LLM.
+Tool definitions and implementations live in `firmware/src/llm/ChatGPT/FunctionCall.cpp` (shared by Gemini Live and OpenAI Realtime).
 
-## About Function Calling
-Function Calling is one of the features provided by LLMs such as ChatGPT. If you write the definition of a set of functions in the prompt, the LLM will respond with the name and arguments of the function to be used in response to the request (the function is executed on the M5Stack side).
+## Tools in the realtime build (`m5stack-cores3-realtime`)
 
+| Tool | What it does |
+|---|---|
+| `get_time` / `get_date` / `get_week` | Current time, date, weekday |
+| `timer` / `timer_change` | Set / cancel a timer (alarm or power off) |
+| `get_weather` | Weather (wttr.in) |
+| `get_air_quality` | Fine dust (AirKorea or a public proxy) |
+| `get_school_meal` | School meals (Korean NEIS API) |
+| `get_todos` / `get_schedules` | To-dos and schedules (Nexusive, when a key is set) |
+| `play_sound` | Play an SD sound effect |
+| `set_avatar_expression` | Change the face to match the conversation |
+| `set_sleep_mode` | Sleep (night mode) / wake |
+| `update_memory` | Save long-term memory (when memory is enabled) |
 
-## Functions that can be called with Function Calling
-The table below shows a list of Function Calling features already implemented in this software. Prompts and function implementations are collected in FunctionCall.cpp. Stackchan will use the functions according to your requests.
+MCP server tools can be added too: see [MCP](mcp_en.md).
 
+## Upstream tools not used in this fork
 
-| No. | Function | Example | Demo | Supplement |
-| --- | --- | --- | --- | --- |
-| 1 | Time | 「What time is it?」<br>「What day is it today?」| |
-| 2 | Timer | 「Set an alarm for three minutes」<br>「Power off after 1 hour」<br> 「Cancel the timer」| [Movie(Twitter)](https://twitter.com/motoh_tw/status/1675171545533251584) |
-| 3 | Wake word registration | 「Register the wake word」<br>「Enable wake word」|||
-| 4 | Reminders | 「Set a new reminder」|[Movie(Twitter)](https://twitter.com/motoh_tw/status/1784956121016627358)||
-
+- Wake word register / enable / delete: wake word support is compiled out (`-DENABLE_WAKEWORD` removed).
+- `reminder`, `ask` and other extension tools: `USE_EXTENSION_FUNCTIONS` is off. Use the scheduled messages in the web settings instead.

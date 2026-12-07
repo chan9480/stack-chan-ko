@@ -26,8 +26,7 @@ private:
     void alarmEventHandler();
 
     // 취침 모드 듣기 중지: 자는 동안 마이크 녹음을 멈춰 주변 소리에 반응 안 하게.
-    bool sleepHandled    = false;   // 현재 취침으로 인해 녹음을 멈춘 상태인지
-    bool sleepWasRecording = false; // 취침 진입 직전 녹음 중이었는지(깨어날 때 복구용)
+    bool sleepHandled    = false;   // 현재 취침 구간을 이미 처리(녹음 정지)했는지
     void nightListenGuard();        // idle 에서 매 틱 호출: 취침 전이 감지 → 녹음 stop/복구
 
 public:
@@ -40,6 +39,7 @@ public:
     void btnB_longPressed(void);
     void btnC_pressed(void);
     void display_touched(int16_t x, int16_t y);
+    void head_double_tapped(void);
     void doubleTapped(float ax, float ay, float az);   // 加速度センサによるダブルタップ検出のコールバック。platformio.iniで-DENABLE_TAP_DETECTを有効にしてください
     void idle(void);
     bool isBusy(void);

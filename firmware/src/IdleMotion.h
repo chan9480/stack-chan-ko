@@ -19,11 +19,15 @@ void   idle_motion_init();              // load config + start task (call after 
 String idle_motion_get_json();          // current config as JSON (served by /idle_get)
 bool   idle_motion_set_json(const String& json);  // apply + persist (served by /idle_set)
 
-// Lets conversation / proximity code temporarily yield idle motion (e.g. while
+// Lets conversation / reaction code temporarily yield idle motion (e.g. while
 // speaking or reacting). millis() timestamp until which idle motion stays quiet.
 void   idle_motion_hold(uint32_t ms);
-bool   idle_motion_enabled();       // web "자동 움직임" switch
-bool   idle_motion_gaze_wander();   // web "시선 흔들기" switch
+bool   idle_motion_face_enabled();   // web "표정": idle changes on the screen only
+bool   idle_motion_motion_enabled(); // web "행동": idle head/servo motion
+bool   idle_motion_gaze_wander();   // 표정 + "시선 두리번거림" (eyes wander on screen)
 bool   idle_motion_held();          // a reaction/touch asked to keep the current gaze
+bool   idle_motion_breath();        // 표정 + "눈 숨쉬기" (on-screen only)
+bool   idle_motion_torque_release();// release servo torque while the head is still
+bool   idle_motion_blink(int* minSec, int* maxSec);  // face autoblink on ("눈 깜빡임" only) + interval range
 
 #endif  // _IDLE_MOTION_H

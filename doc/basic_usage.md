@@ -1,5 +1,7 @@
 # 基本的な利用方法
 
+> **stack-chan-ko 안내**: 이 문서는 업스트림(AI_StackChan_Ex)의 비 실시간 빌드(LLM+STT+TTS) 설명입니다. 이 포크의 주 사용 방법(실시간 음성, 머리 두 번 톡톡)은 [README](../README.md)와 [realtime_api.md](realtime_api.md)를 보세요. 이 포크에서는 SimpleVox 호출어를 빌드에서 뺐습니다(`-DENABLE_WAKEWORD` 해제).
+
 robo8080さんの[AIｽﾀｯｸﾁｬﾝ](https://github.com/robo8080/AI_StackChan2)の仕組みを継承した基本的なAI会話機能（LLM、STT、TTSのWeb APIの連携によるAI会話）を利用する方法について解説します。
 
 - [1. 利用可能なAIサービス](#1-利用可能なaiサービス)
@@ -50,7 +52,7 @@ robo8080さんの[AIｽﾀｯｸﾁｬﾝ](https://github.com/robo8080/AI_StackC
 
 |   |ローカル実行|日本語|英語|備考|
 |---|---|---|---|---|
-|SimpleVox|×|〇|〇|[詳細ページ](wakeword_simple_vox.md) |
+|SimpleVox|×|〇|〇|stack-chan-ko에서는 제거됨 |
 |ModuleLLM KWS|〇|×|〇| ・[ModuleLLMを使用する際の設定方法](module_llm.md)をご確認ください<br> ・"Hi Stack"等、日本語環境でも使いやすいワードにすることは可|
 
 ### 1.5. デバイス毎の対応状況
@@ -67,7 +69,7 @@ robo8080さんの[AIｽﾀｯｸﾁｬﾝ](https://github.com/robo8080/AI_StackC
 |   |OpenAI TTS      |〇   |〇    |〇     |
 |   |AquesTalk       |〇   |〇    |×     |
 |   |ModuleLLM       |〇   |〇    |×     |
-|Wake Word|SimpleVox |〇   |〇    |×     |
+|Wake Word|SimpleVox |×(제거)|×(제거)|×     |
 |   |ModuleLLM       |〇   |〇    |×     |
 
 
@@ -286,5 +288,5 @@ build_flags=
   -DARDUINO_M5STACK_CORES3
   ;-DENABLE_CAMERA
   ;-DENABLE_FACE_DETECT
-  -DENABLE_WAKEWORD
+  ;-DENABLE_WAKEWORD
 ```

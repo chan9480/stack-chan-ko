@@ -34,7 +34,7 @@ static uint32_t g_pendingMs = 0;
 static void seed_defaults() {
   g_sounds.clear();
   g_sounds.push_back({ String("쓰담"),     String("pet.mp3"),      String("pet") });
-  g_sounds.push_back({ String("다가옴"),   String("hello.mp3"),    String("approach") });
+  g_sounds.push_back({ String("인사"),     String("hello.mp3"),    String("") });   // 근접 반응 제거(2026-12-07): 이벤트 없음, 수동 재생용
   g_sounds.push_back({ String("부팅"),     String("boot.mp3"),     String("boot") });
   g_sounds.push_back({ String("아침알람"), String("alarm.mp3"),    String("alarm") });
   g_sounds.push_back({ String("생일축하"), String("birthday.mp3"), String("") });
@@ -109,7 +109,9 @@ bool sfx_play_file(const char* file) {
   playMP3SD(path.c_str());        // Speaker.begin → play (blocking) → Mic.begin
   xSemaphoreGive(mutexAudio);
 #if defined(REALTIME_API)
-  if (wasRec) rt->startRealtimeRecord();
+  // 효과음 때문에 멈춘 듣기는 사용자가 시작한 대화 중일 때만 이어서 듣는다
+  // (스스로 다시 듣기 시작하지 않음, 2026-12-07 사용자 요청).
+  if (wasRec) rt->resumeRecordIfUserConversation();
 #endif
   return true;
 }

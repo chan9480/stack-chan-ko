@@ -10,6 +10,13 @@
 //
 // Detection scores runs of accelerometer jerk; the robot's own head moves,
 // gestures and speech are ignored. Off by default.
+//
+// The shake reaction itself does not speak (face + gesture + sound only).
+//
+// The same IMU samples also detect being knocked over or turned upside down
+// (> 70 deg from the learned upright direction for 2 s) and being set back
+// upright (< 30 deg for 2 s), with a face + optional line each ("fallSpeak").
+// On by default ("fallEnabled"); runs even while speaking.
 // Polled from loop() so IMU I2C reads stay serialized with M5.update().
 // Config: /bodyshake.json, web /shake_get, /shake_set, /shake_debug.
 

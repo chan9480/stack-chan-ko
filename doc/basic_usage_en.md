@@ -1,5 +1,7 @@
 # Basic usage
 
+> **stack-chan-ko note**: this page documents the upstream (AI_StackChan_Ex) non-realtime build (LLM+STT+TTS). For this fork's main usage (realtime voice, head double tap) see the [README](../README.md) and [realtime_api_en.md](realtime_api_en.md). SimpleVox wake word support is compiled out in this fork (`-DENABLE_WAKEWORD` removed).
+
 This article explains how to use the basic AI conversation function (AI conversation through the integration of LLM, STT, and TTS Web APIs) that inherits the mechanism of robo8080's [AI Stack-chan](https://github.com/robo8080/AI_StackChan2).
 
 - [1. Available AI services](#1-available-ai-services)
@@ -47,7 +49,7 @@ You can select which AI service to use by configuring the YAML file on the SD ca
 
 |   |Local execution|Japanese|English|Remarks|
 |---|---|---|---|---|
-|SimpleVox|×|〇|〇|[Details page](wakeword_simple_vox_en.md) |
+|SimpleVox|×|〇|〇|Removed in stack-chan-ko |
 |ModuleLLM KWS|〇|×|〇| ・Please check [How to set up ModuleLLM](module_llm_en.md)|
 
 ## 2. Settings and build
@@ -257,5 +259,5 @@ build_flags=
   -DARDUINO_M5STACK_CORES3
   ;-DENABLE_CAMERA
   ;-DENABLE_FACE_DETECT
-  -DENABLE_WAKEWORD
+  ;-DENABLE_WAKEWORD
 ```

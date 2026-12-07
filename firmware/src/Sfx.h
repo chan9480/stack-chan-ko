@@ -5,7 +5,7 @@
 
 // Sound-effect library. Each sound = { name, file, event }.
 //   file  : MP3 on SD at /app/AiStackChanEx/sfx/<file>
-//   event : optional auto-trigger binding — "pet" | "approach" | "boot" | "alarm" | ""(voice-only)
+//   event : optional auto-trigger binding — "pet" | "boot" | "alarm" | ...(see settings.js SFX_EVENTS) | ""(voice-only)
 // Played three ways: auto (event triggers), voice (play_sound tool → by name), test (by file).
 //
 // Plays through the shared speaker I2S, coordinated with realtime audio:

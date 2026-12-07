@@ -53,6 +53,8 @@ Robot::Robot(StackchanExConfig& config) : m_config(config)
               config.getServoInfo(AXIS_Y)->pin, config.getServoInfo(AXIS_Y)->start_degree,
               config.getServoInfo(AXIS_Y)->offset,
               (ServoType)config.getServoType());
+  // Torque auto-release (ServoCustom) only works for SCS / M5_SCS servos.
+  Serial.printf("[servo] servo_type=%d (PWM=0; torque release needs SCS/M5_SCS)\n", (int)config.getServoType());
 #endif
 
   // TakaoBase setting 

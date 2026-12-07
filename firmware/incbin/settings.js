@@ -163,7 +163,8 @@
   // ---------- 움직임 (Idle) ----------
   function loadIdle() {
     fetch('/idle_get').then(r => r.json()).then(d => {
-      $('idleEnabled').checked = !!d.enabled;
+      $('idleFace').checked = d.faceEnabled !== undefined ? !!d.faceEnabled : !!d.enabled;
+      $('idleMotion').checked = d.motionEnabled !== undefined ? !!d.motionEnabled : !!d.enabled;
       $('idleEnergy').value = d.energy; $('idleEnergyVal').textContent = d.energy;
       $('idleMin').value = d.minIntervalSec; $('idleMax').value = d.maxIntervalSec;
       $('idleQuiet').value = d.quietAfterSec;
@@ -172,13 +173,16 @@
       $('idleGesture').checked = !!d.gestureEnabled;
       $('idleGaze').checked = !!d.gazeWander;
       $('idleBlink').checked = !!d.blinkEnabled;
+      $('idleBreath').checked = d.breath !== false;
+      $('idleTorque').checked = d.torqueRelease !== false;
       $('blinkMin').value = d.blinkMinSec; $('blinkMax').value = d.blinkMaxSec;
     }).catch(e => setStatus($('idleStatus'), '로드 실패: ' + e, false));
   }
   $('idleEnergy').addEventListener('input', () => $('idleEnergyVal').textContent = $('idleEnergy').value);
   $('idleSaveBtn').addEventListener('click', () => {
     const obj = {
-      enabled: $('idleEnabled').checked,
+      faceEnabled: $('idleFace').checked,
+      motionEnabled: $('idleMotion').checked,
       energy: parseInt($('idleEnergy').value, 10),
       minIntervalSec: parseInt($('idleMin').value, 10),
       maxIntervalSec: parseInt($('idleMax').value, 10),
@@ -187,6 +191,8 @@
       gestureEnabled: $('idleGesture').checked,
       gazeWander: $('idleGaze').checked,
       blinkEnabled: $('idleBlink').checked,
+      breath: $('idleBreath').checked,
+      torqueRelease: $('idleTorque').checked,
       blinkMinSec: parseInt($('blinkMin').value, 10),
       blinkMaxSec: parseInt($('blinkMax').value, 10),
     };
@@ -196,48 +202,6 @@
       .catch(e => setStatus($('idleStatus'), '실패: ' + e, false));
   });
 
-  // ---------- 근접센서 ----------
-  let proxPollTimer = null;
-  function applyProx(d) {
-    $('proxEnabled').checked = !!d.enabled;
-    $('proxNear').value = d.nearThreshold;
-    $('proxVeryNear').value = d.veryNearThreshold;
-    $('proxMaxScale').value = d.maxEyeScale;
-    $('proxDetect').innerHTML = d.detected
-      ? '센서 감지됨 ✓'
-      : '<b style="color:#cc2222">센서 미감지</b> — 재부팅 후에도 안 잡히면 하드웨어 확인 필요';
-    $('proxRaw').textContent = d.raw;
-    $('proxBar').value = d.raw;
-  }
-  function loadProx() { fetch('/prox_get').then(r => r.json()).then(applyProx).catch(()=>{}); }
-  function pollProxRaw() {
-    fetch('/prox_get').then(r => r.json()).then(d => {
-      $('proxRaw').textContent = d.raw; $('proxBar').value = d.raw;
-      if (!d.detected) $('proxDetect').innerHTML = '<b style="color:#cc2222">센서 미감지</b>';
-    }).catch(()=>{});
-  }
-  // poll live raw value only while the 근접 section is open
-  document.querySelectorAll('details').forEach(det => {
-    det.addEventListener('toggle', () => {
-      const isProx = det.querySelector('#proxBar');
-      if (isProx) {
-        if (det.open) { pollProxRaw(); proxPollTimer = setInterval(pollProxRaw, 400); }
-        else if (proxPollTimer) { clearInterval(proxPollTimer); proxPollTimer = null; }
-      }
-    });
-  });
-  $('proxSaveBtn').addEventListener('click', () => {
-    const obj = {
-      enabled: $('proxEnabled').checked,
-      nearThreshold: parseInt($('proxNear').value, 10),
-      veryNearThreshold: parseInt($('proxVeryNear').value, 10),
-      maxEyeScale: parseFloat($('proxMaxScale').value),
-    };
-    setStatus($('proxStatus'), '저장 중...', true);
-    postJson('/prox_set', obj)
-      .then(o => setStatus($('proxStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
-      .catch(e => setStatus($('proxStatus'), '실패: ' + e, false));
-  });
 
   // ---------- WiFi ----------
   function netRow(ssid, pwd) {
@@ -303,34 +267,9 @@
     }).catch(e => setStatus($('wifiSaveStatus'), '실패: ' + e, false));
   });
 
-  // ---------- 능동 발화 ----------
+  // ---------- 멘트 입력 헬퍼 ----------
   const linesToArr = (s) => s.split('\n').map(x => x.trim()).filter(Boolean);
   const arrToLines = (a) => (a || []).join('\n');
-  function loadTalk() {
-    fetch('/talk_get').then(r => r.json()).then(d => {
-      $('talkEnabled').checked = !!d.enabled;
-      $('talkMin').value = d.minQuietSec; $('talkMax').value = d.maxQuietSec;
-      $('talkPrompts').value = arrToLines(d.prompts);
-      $('talkApproach').checked = !!d.approachEnabled;
-      $('talkApproachQuiet').value = d.approachQuietSec;
-      $('talkApproachPrompts').value = arrToLines(d.approachPrompts);
-    }).catch(e => setStatus($('talkStatus'), '로드 실패: ' + e, false));
-  }
-  $('talkSaveBtn').addEventListener('click', () => {
-    const obj = {
-      enabled: $('talkEnabled').checked,
-      minQuietSec: parseInt($('talkMin').value, 10),
-      maxQuietSec: parseInt($('talkMax').value, 10),
-      prompts: linesToArr($('talkPrompts').value),
-      approachEnabled: $('talkApproach').checked,
-      approachQuietSec: parseInt($('talkApproachQuiet').value, 10),
-      approachPrompts: linesToArr($('talkApproachPrompts').value),
-    };
-    setStatus($('talkStatus'), '저장 중...', true);
-    postJson('/talk_set', obj)
-      .then(o => setStatus($('talkStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
-      .catch(e => setStatus($('talkStatus'), '실패: ' + e, false));
-  });
 
   // ---------- 쓰담 반응 ----------
   function loadPet() {
@@ -338,6 +277,7 @@
       $('petEnabled').checked = !!d.enabled;
       $('petSens').value = d.headSensitivity; $('petSensVal').textContent = d.headSensitivity;
       $('petSpeak').checked = !!d.speakOnPet;
+      $('petMinLevel').value = String(d.minLevel || 2);
       $('petPrompts').value = arrToLines(d.prompts);
       $('petDetect').innerHTML = d.detected ? '머리 센서 감지됨 ✓' : '<b style="color:#cc2222">머리 센서 미감지</b> (StackChan 몸체가 아니면 쓰다듬기를 쓸 수 없어요)';
     }).catch(e => setStatus($('petStatus'), '로드 실패: ' + e, false));
@@ -347,6 +287,7 @@
     const obj = {
       enabled: $('petEnabled').checked,
       headSensitivity: parseInt($('petSens').value, 10),
+      minLevel: parseInt($('petMinLevel').value, 10),
       speakOnPet: $('petSpeak').checked,
       prompts: linesToArr($('petPrompts').value),
     };
@@ -464,9 +405,9 @@
   });
 
   // ---------- 효과음 (SFX) ----------
-  const SFX_EVENTS = [['', '(없음·음성전용)'], ['pet', '쓰담'], ['shake', '흔들림'], ['approach', '다가옴'], ['boot', '부팅'], ['alarm', '알람'],
+  const SFX_EVENTS = [['', '(없음·음성전용)'], ['pet', '쓰담'], ['shake', '흔들림'], ['boot', '부팅'], ['alarm', '알람'],
     ['happy', '기쁨'], ['sad', '슬픔'], ['angry', '화남'], ['doubt', '의심'], ['sleepy', '졸림'], ['neutral', '중립'],
-    ['sleep', '취침'], ['wake', '기상'], ['surprise', '깜짝'], ['charge', '충전'], ['low', '배터리부족']];
+    ['sleep', '취침'], ['wake', '기상'], ['charge', '충전'], ['low', '배터리부족']];
   let g_motionNames = [];   // /motions_get 에서 채움(사운드에 연동할 모션 선택지)
   let g_sfxFiles = [];      // SD /sfx 폴더의 mp3 목록(파일 드롭다운용, /sfx_get 의 files)
   function motionOpts(sel) {
@@ -667,33 +608,37 @@
   loadSchedules();
   loadVolume();
   loadIdle();
-  loadProx();
-  loadTalk();
   loadPet();
 
-  // ---------- 몸체 흔들림 반응 (IMU) ----------
+  // ---------- 흔들림 / 넘어짐 반응 (IMU, 같은 /shake_get·/shake_set) ----------
   function loadShake() {
     fetch('/shake_get').then(r => r.json()).then(d => {
       $('shakeEnabled').checked = !!d.enabled;
       $('shakeSens').value = d.sensitivity; $('shakeSensVal').textContent = d.sensitivity;
-      $('shakeSpeak').checked = !!d.speak;
-      $('shakePrompts').value = arrToLines(d.prompts);
       $('shakeDetect').innerHTML = d.detected ? '가속도 센서 감지됨 ✓' : '<b style="color:#cc2222">가속도 센서 미감지</b>';
+      $('fallEnabled').checked = d.fallEnabled !== false;
+      $('fallSpeak').checked = d.fallSpeak !== false;
+      $('fallPrompts').value = arrToLines(d.fallPrompts || []);
+      $('uprightPrompts').value = arrToLines(d.uprightPrompts || []);
     }).catch(e => setStatus($('shakeStatus'), '로드 실패: ' + e, false));
   }
   $('shakeSens').addEventListener('input', () => $('shakeSensVal').textContent = $('shakeSens').value);
-  $('shakeSaveBtn').addEventListener('click', () => {
-    const obj = {
-      enabled: $('shakeEnabled').checked,
-      sensitivity: parseInt($('shakeSens').value, 10),
-      speak: $('shakeSpeak').checked,
-      prompts: linesToArr($('shakePrompts').value),
-    };
-    setStatus($('shakeStatus'), '저장 중...', true);
+  function saveShakePart(obj, statusEl) {
+    setStatus(statusEl, '저장 중...', true);
     postJson('/shake_set', obj)
-      .then(o => setStatus($('shakeStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
-      .catch(e => setStatus($('shakeStatus'), '실패: ' + e, false));
-  });
+      .then(o => setStatus(statusEl, (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
+      .catch(e => setStatus(statusEl, '실패: ' + e, false));
+  }
+  $('shakeSaveBtn').addEventListener('click', () => saveShakePart({
+    enabled: $('shakeEnabled').checked,
+    sensitivity: parseInt($('shakeSens').value, 10),
+  }, $('shakeStatus')));
+  $('fallSaveBtn').addEventListener('click', () => saveShakePart({
+    fallEnabled: $('fallEnabled').checked,
+    fallSpeak: $('fallSpeak').checked,
+    fallPrompts: linesToArr($('fallPrompts').value),
+    uprightPrompts: linesToArr($('uprightPrompts').value),
+  }, $('fallStatus')));
   loadShake();
   loadScreenTouch();
   loadBatt();
@@ -710,6 +655,7 @@
   function loadStatus() {
     fetch('/status').then(r => r.json()).then(d => {
       const rows = [
+        ['펌웨어', d.fwVersion || '-'],
         ['가동 시간', fmtDur(d.uptimeSec)],
         ['마지막 재부팅 원인', d.resetReason],
         ['음성 provider', d.provider || '-'],
@@ -721,7 +667,8 @@
         ['마지막 이벤트', esc(d.lastEvent || '-') + (d.lastEventAgoSec >= 0 ? ' (' + fmtDur(d.lastEventAgoSec) + ' 전)' : '')],
         ['장기 기억', d.memoryEnabled ? '켜짐' : '꺼짐'],
         ['머리 센서', d.headSensor && d.headSensor.detected ? ('감지됨 (L' + d.headSensor.left + ' M' + d.headSensor.middle + ' R' + d.headSensor.right + ', 쓰담 ' + d.headSensor.strokes + '회)') : '없음'],
-        ['호출어', d.wakeword && d.wakeword.supported ? ((d.wakeword.enabled ? '켜짐' : '꺼짐') + ', ' + d.wakeword.count + '개 등록') : '미지원'],
+        ['서보', d.servoType === undefined ? '-' : ((['PWM', 'SCS', 'DYN_XL330', 'RT_DYN_XL330', 'M5_SCS'][d.servoType] || d.servoType) +
+          ((d.servoType === 1 || d.servoType === 4) ? (d.torqueReleased ? ' (멈춤 · 토크 해제됨)' : ' (토크 유지)') : ' (토크 해제 미지원)'))],
         ['WiFi 신호', d.wifiRssi + ' dBm'],
         ['내부 메모리', Math.round(d.heapInternal / 1024) + ' KB (최저 ' + Math.round(d.heapInternalMin / 1024) + ' KB)'],
       ];
@@ -732,34 +679,4 @@
   loadStatus();
   setInterval(loadStatus, 5000);
 
-  // ---------- 호출어 ----------
-  function loadWake() {
-    fetch('/wakeword_get').then(r => r.json()).then(d => {
-      if (!d.supported) { $('wakeInfo').textContent = '이 빌드는 호출어를 지원하지 않습니다.'; return; }
-      $('wakeEnabled').checked = !!d.enabled;
-      $('wakeInfo').textContent = '등록된 호출어: ' + d.count + ' / ' + d.max + (d.registering ? ' (등록 대기 중…)' : '');
-    }).catch(e => setStatus($('wakeStatus'), '로드 실패: ' + e, false));
-  }
-  $('wakeEnabled').addEventListener('change', () => {
-    postJson('/wakeword_set', { enabled: $('wakeEnabled').checked })
-      .then(r => setStatus($('wakeStatus'), r.ok ? '저장했어요.' : '저장 실패: ' + r.t, r.ok));
-  });
-  $('wakeRegBtn').addEventListener('click', () => {
-    postText('/wakeword_register', '').then(r => {
-      setStatus($('wakeStatus'), r.ok ? '삐 소리가 나면 호출어를 말하세요 (10초 안에).' : '실패: ' + r.t, r.ok);
-      setTimeout(loadWake, 12000);
-    });
-  });
-  $('wakeClearBtn').addEventListener('click', () => {
-    if (!$('wakeClearBtn').dataset.armed) {
-      $('wakeClearBtn').dataset.armed = '1';
-      $('wakeClearBtn').textContent = '정말 지울까요? 다시 누르기';
-      setTimeout(() => { delete $('wakeClearBtn').dataset.armed; $('wakeClearBtn').textContent = '모두 지우기'; }, 4000);
-      return;
-    }
-    delete $('wakeClearBtn').dataset.armed;
-    $('wakeClearBtn').textContent = '모두 지우기';
-    postText('/wakeword_clear', '').then(r => { setStatus($('wakeStatus'), r.ok ? '모두 지웠어요.' : '실패: ' + r.t, r.ok); loadWake(); });
-  });
-  loadWake();
 })();

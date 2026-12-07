@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include "Motion.h"
 #include "Robot.h"
+#include "Gesture.h"
 
 extern Robot* robot;
 extern volatile uint32_t gesture_suppress_until;   // Gesture.cpp — idle/시선 억제 창
@@ -82,10 +83,11 @@ static void motion_play_task(void* arg) {
     int degX = c->steps[i]     * MOT_MAX_PAN  / 100;
     int degY = c->steps[i + 1] * MOT_MAX_TILT / 100;
     uint32_t ms = (uint32_t)c->steps[i + 2]; if (ms < 20) ms = 20;
-    gesture_suppress_until = millis() + ms + 1500;   // 재생 내내 idle/시선 억제
+    gesture_suppress_until = millis() + ms + GESTURE_SETTLE_MS;   // 재생 내내 idle/시선 억제
     if (robot && robot->servo) robot->servo->moveTo(degX, degY, ms);
     delay(ms);
   }
+  gesture_suppress_until = millis() + 400 + GESTURE_SETTLE_MS;   // 홈 복귀 + 안정 대기
   if (robot && robot->servo) robot->servo->moveTo(0, 0, 400);   // 끝나면 홈으로
   free(c->steps); free(c);
   g_motionPlaying = false;

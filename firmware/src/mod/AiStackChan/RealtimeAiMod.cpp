@@ -1,6 +1,5 @@
 #if defined(REALTIME_API)
 
-#include "WakeWordRt.h"
 #include <Arduino.h>
 #include <deque>
 #include <SD.h>
@@ -26,6 +25,7 @@ using namespace m5avatar;
 extern Avatar avatar;
 extern bool servo_home;
 extern void sw_tone();
+extern void sw_tone_off();
 extern void alarm_tone();
 ///////////////
 
@@ -52,7 +52,7 @@ RealtimeAiMod::RealtimeAiMod(bool _isOffline)
 
 
 // True only while the AI conversation mod is the active mod. Touch "쓰담"/gaze
-// follow and proactive idle-talk are gated on this so swipes used to navigate
+// follow is gated on this so swipes used to navigate
 // other modes (photo frame) don't get misread as petting → spurious speech.
 volatile bool g_inAiMod = false;
 
@@ -116,13 +116,25 @@ void RealtimeAiMod::display_touched(int16_t x, int16_t y)
     sw_tone();
     return;
   }
-  // The status prompt is drawn at the bottom of the display. Treat every tap
-  // in this mode as the listen/stop control so the prompt is always actionable.
+  // A screen tap only makes Stack-chan look where you touched (ScreenTouch).
+  // Listening is started/stopped by a head double tap instead, so the two no
+  // longer fire together.
   (void)x;
   (void)y;
-  sw_tone();
-  toggleRealtimeRecord();
+}
 
+void RealtimeAiMod::head_double_tapped(void)
+{
+  // 자는 중이면 두 번 톡톡으로도 깨어남(대화 토글은 다음 톡톡부터).
+  if (night_mode_is_night())
+  {
+    night_mode_force_sleep(false);
+    sw_tone();
+    return;
+  }
+  if (pRtLLM->isRealtimeRecording()) sw_tone_off();   // 듣기 끝: 내려가는 차임
+  else                               sw_tone();       // 듣기 시작: 올라가는 차임
+  toggleRealtimeRecord();
 }
 
 void RealtimeAiMod::doubleTapped(float ax, float ay, float az)
@@ -170,11 +182,10 @@ void RealtimeAiMod::idle(void)
   // 챗 모드 얼굴 = RoboEyes 눈. 상태표시(서브창 대체)는 녹음/발화 상태에서 도출.
   bool speaking = pRtLLM->isSpeaking();
   if (!roboeyes_view_qr_shown()) {
-    if (wakeword_rt_is_registering())        roboeyes_view_set_status("삐 소리 후 호출어를 말해줘");
-    else if (speaking)                       roboeyes_view_set_status("");           // 발화 중엔 눈으로 표현
+    if (speaking)                       roboeyes_view_set_status("");           // 발화 중엔 눈으로 표현
     else if (night_mode_is_sleeping())       roboeyes_view_set_status("");           // 자는 중엔 상태문구 숨김(눈 감김)
     else if (pRtLLM->isRealtimeRecording())  roboeyes_view_set_status("듣는 중...");
-    else                                     roboeyes_view_set_status("터치하면 시작");
+    else                                     roboeyes_view_set_status("");           // 대기 중엔 안내 문구 없음(듣는 중일 때만 표시)
   }
   // 말하는 눈: 발화 중 오디오 레벨(0~15000)을 0~1로 정규화해 전달(입 대체 미세 진동)
   roboeyes_view_set_talk(speaking ? (pRtLLM->getAudioLevel() / 12000.0f) : 0.0f);
@@ -218,35 +229,28 @@ bool RealtimeAiMod::isBusy(void)
 
 void RealtimeAiMod::toggleRealtimeRecord(void)
 {
+  // The user starting/stopping listening = starting/ending a conversation.
   if(pRtLLM->isRealtimeRecording()){
-    pRtLLM->stopRealtimeRecord();
+    pRtLLM->endUserConversation();
   }else{
-    pRtLLM->startRealtimeRecord();
+    pRtLLM->beginUserConversation();
   }
 }
 
-// 취침 진입 시 마이크 녹음을 멈추고(자는 동안 주변 소리에 반응 안 하게),
-// 깨어나면 취침 전 상태대로 복구. idle() 에서 매 틱 호출.
+// 취침 진입 시 마이크 녹음을 멈춘다(자는 동안 주변 소리에 반응 안 하게).
+// 깨어날 때 자동으로 다시 듣지는 않는다(2026-12-07 사용자 요청) — 머리 두 번 톡톡으로 시작.
+// idle() 에서 매 틱 호출.
 void RealtimeAiMod::nightListenGuard(void)
 {
   bool sleeping = night_mode_is_sleeping();
-
   if (sleeping && !sleepHandled) {
-    // 막 취침 진입: 녹음 중이었으면 멈추고 기억해둔다.
-    sleepWasRecording = pRtLLM->isRealtimeRecording();
-    if (sleepWasRecording) {
-      pRtLLM->stopRealtimeRecord();
+    if (pRtLLM->isRealtimeRecording() || pRtLLM->userConversation) {
+      pRtLLM->endUserConversation();
       Serial.println("[night] sleep → stop listening (mic off)");
     }
     sleepHandled = true;
   } else if (!sleeping && sleepHandled) {
-    // 막 기상: 취침 전 녹음 중이었다면 다시 시작.
-    if (sleepWasRecording && !pRtLLM->isRealtimeRecording()) {
-      pRtLLM->startRealtimeRecord();
-      Serial.println("[night] wake → resume listening (mic on)");
-    }
     sleepHandled = false;
-    sleepWasRecording = false;
   }
 }
 

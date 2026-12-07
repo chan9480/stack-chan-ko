@@ -86,7 +86,7 @@ void RealtimeLLMBase::webSocketProcess()
 
 #ifdef REALTIME_API_WITH_TTS
     if(response_done && !speaking){
-        startRealtimeRecord();
+        resumeRecordIfUserConversation();
         response_done = false;
     }
 #endif
@@ -133,7 +133,7 @@ void RealtimeLLMBase::webSocketProcess()
             delay(1);
         }
         else{
-            avatar.setSpeechText("터치하면 시작");
+            avatar.setSpeechText("");
             delay(10);
         }
     }
@@ -173,7 +173,7 @@ portTickType RealtimeLLMBase::checkRealtimeRecordTimeout()
     elapsedTime = (xTaskGetTickCount() - startTime) * portTICK_RATE_MS;
     if(elapsedTime > REALTIME_RECORD_TIMEOUT){
         Serial.println("Realtime recording timeout");
-        stopRealtimeRecord();
+        endUserConversation();   // nobody spoke for 30 s: the conversation is over
 #ifdef REALTIME_API_RECORD_TEST
         M5.Mic.end();
         if (M5.Speaker.begin())

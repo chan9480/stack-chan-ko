@@ -4,6 +4,8 @@
 #include <freertos/queue.h>
 #include "Gesture.h"
 #include "Robot.h"
+#include "IdleMotion.h"   // idle_motion_face_enabled — resting face when idle 표정 is off
+#include "NightMode.h"
 
 using namespace m5avatar;
 
@@ -30,8 +32,9 @@ static void play_sequence(const GestureStep* steps, int n, uint32_t tail_pad_ms)
 
   uint32_t total = 0;
   for(int i = 0; i < n; i++) total += steps[i].ms;
-  gesture_suppress_until = millis() + total + tail_pad_ms + 2000;
-  Serial.printf("[gesture] sequence n=%d total=%ums suppress=%ums\n", n, total, total + tail_pad_ms + 2000);
+  uint32_t suppress = total + tail_pad_ms + GESTURE_SETTLE_MS;
+  gesture_suppress_until = millis() + suppress;
+  Serial.printf("[gesture] sequence n=%d total=%ums suppress=%ums\n", n, total, suppress);
 
   for(int i = 0; i < n; i++){
     Serial.printf("[gesture]   step %d: x=%d y=%d ms=%u\n", i, steps[i].degX, steps[i].degY, steps[i].ms);
@@ -108,8 +111,13 @@ extern m5avatar::Avatar avatar;
 static volatile bool     s_reactActive = false;
 static volatile int      s_reactExpr = 0;
 static volatile uint32_t s_reactUntil = 0;
+static volatile int      s_prevExpr = 0;   // expression before the reaction started
 
 void reaction_expression(m5avatar::Expression e, uint32_t holdMs) {
+  // Remember what the face was showing before this reaction, so it can go
+  // back to it (like the original StackChan's pet reaction). A reaction that
+  // interrupts another one keeps the original "before" face.
+  if (!s_reactActive) s_prevExpr = (int)avatar.getExpression();
   avatar.setExpression(e);
   if (e == m5avatar::Expression::Neutral) { s_reactActive = false; return; }
   s_reactExpr = (int)e;
@@ -128,6 +136,12 @@ void reaction_expression_tick() {
   if ((int32_t)(now - s_reactUntil) < 0) return;
   s_reactActive = false;
   // Only undo our own expression; something else (idle motion, night mode)
-  // may have changed it since.
-  if ((int)avatar.getExpression() == s_reactExpr) avatar.setExpression(m5avatar::Expression::Neutral);
+  // may have changed it since. Go back to the face shown before the reaction,
+  // except: with idle 표정 off the resting face is Neutral (5e00d64), and a
+  // leftover Sleepy face outside night mode would look odd.
+  if ((int)avatar.getExpression() != s_reactExpr) return;
+  int back = s_prevExpr;
+  if (!idle_motion_face_enabled()) back = (int)m5avatar::Expression::Neutral;
+  if (back == (int)m5avatar::Expression::Sleepy && !night_mode_is_night()) back = (int)m5avatar::Expression::Neutral;
+  avatar.setExpression((m5avatar::Expression)back);
 }

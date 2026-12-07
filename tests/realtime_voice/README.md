@@ -23,7 +23,7 @@ GEMINI_API_KEY="$GEMINI_API_KEY" python3 -m unittest discover -s tests/realtime_
 
 The same live suite also sends a short `clientContent` text turn, then requires
 Gemini to return audio parts and `turnComplete`. This checks the protocol path
-used by touch reactions, schedules, and `/speak_now`; it does not prove that a
+used by pet / fall / battery remarks, schedules, and `/speak_now`; it does not prove that a
 physical robot speaker or microphone is wired correctly.
 
 Set `GEMINI_LIVE_MODEL` to test another Live API model. The default matches the

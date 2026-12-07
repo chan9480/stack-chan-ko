@@ -10,7 +10,6 @@
 #include "PetReaction.h"
 #include "Gesture.h"
 #include "IdleMotion.h"
-#include "IdleTalk.h"
 #include "CameraVision.h"
 #include "Robot.h"
 #include "Sfx.h"
@@ -34,6 +33,9 @@ struct PetConfig {
     // as "headSensitivity": the old "sensitivity" key belonged to the former
     // IMU detector and is ignored. 6 = the original StackChan setting.
     int  sensitivity = 6;
+    // Minimum Si12T output level (1..3) that counts as contact. Ghost touches
+    // after servo moves / speaker vibration mostly read 1, sometimes 2.
+    int  minLevel = 2;
     bool speakOnPet = true;
     std::vector<String> prompts;
 };
@@ -54,6 +56,8 @@ static void set_defaults(PetConfig& c) {
 static void clampConfig(PetConfig& c) {
     if (c.sensitivity < 1) c.sensitivity = 1;
     if (c.sensitivity > 10) c.sensitivity = 10;
+    if (c.minLevel < 1) c.minLevel = 1;
+    if (c.minLevel > 3) c.minLevel = 3;
 }
 
 static bool is_speaking() {
@@ -75,6 +79,7 @@ static void load_from_spiffs() {
             if (!deserializeJson(doc, body)) {
                 c.enabled     = doc["enabled"]     | c.enabled;
                 c.sensitivity = doc["headSensitivity"] | c.sensitivity;
+                c.minLevel    = doc["minLevel"]    | c.minLevel;
                 c.speakOnPet  = doc["speakOnPet"]  | c.speakOnPet;
                 JsonArray pa = doc["prompts"].as<JsonArray>();
                 if (!pa.isNull()) {
@@ -94,6 +99,7 @@ static void buildJson(const PetConfig& c, String& out) {
     DynamicJsonDocument doc(2048);
     doc["enabled"]     = c.enabled;
     doc["headSensitivity"] = c.sensitivity;
+    doc["minLevel"]    = c.minLevel;
     doc["speakOnPet"]  = c.speakOnPet;
     doc["detected"]    = head_sensor_is_detected();
     JsonArray pa = doc.createNestedArray("prompts");
@@ -114,6 +120,7 @@ bool pet_reaction_set_json(const String& json) {
     lock(); c = g_cfg; unlock();
     if (doc.containsKey("enabled"))     c.enabled     = doc["enabled"];
     if (doc.containsKey("headSensitivity")) c.sensitivity = doc["headSensitivity"];
+    if (doc.containsKey("minLevel"))    c.minLevel    = doc["minLevel"];
     if (doc.containsKey("speakOnPet"))  c.speakOnPet  = doc["speakOnPet"];
     JsonArray pa = doc["prompts"].as<JsonArray>();
     if (!pa.isNull()) {
@@ -168,7 +175,6 @@ bool pet_reaction_fire() {
     gesture_play(Expression::Happy);
     g_petSfxAt = now + PET_SFX_DELAY_MS;   // "pet" sound after the face has changed (see pet_reaction_tick)
     idle_motion_hold(2500);
-    idle_talk_note_activity();   // count as interaction
 
     if (speakOnPet && !isOffline && prompt.length() && (now - g_lastSpeakMs > 15000)) {
 #if defined(REALTIME_API)
@@ -195,4 +201,8 @@ void pet_reaction_tick() {
 
 int pet_reaction_sensitivity() {
     int v; lock(); v = g_cfg.sensitivity; unlock(); return v;
+}
+
+int pet_reaction_min_level() {
+    int v; lock(); v = g_cfg.minLevel; unlock(); return v;
 }

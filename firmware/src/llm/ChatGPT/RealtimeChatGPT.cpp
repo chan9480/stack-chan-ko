@@ -290,7 +290,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                     M5.Speaker.end();
                     M5.Mic.begin();
                     exitMutexAudio();
-                    p_this->startRealtimeRecord();
+                    p_this->resumeRecordIfUserConversation();   // only after a user-started turn
 
                     for(int i=0; i<2; i++){
                         memset(p_this->audioBuf[i], 0, 100 * 1024);

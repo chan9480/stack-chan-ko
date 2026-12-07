@@ -1,20 +1,27 @@
-# Function Calling
+# Function Calling (AI가 쓰는 도구)
 
-- [Function Callingについて](#function-callingについて)
-- [Function Callingで呼び出せる機能](#function-callingで呼び出せる機能)
+Function Calling은 LLM이 미리 정의된 함수(도구)의 이름과 인자를 골라 주면, 로봇(M5Stack)이 그 함수를 실행하고 결과를 다시 LLM에게 돌려주는 방식입니다.
+도구 정의와 구현은 `firmware/src/llm/ChatGPT/FunctionCall.cpp`에 있습니다(Gemini Live·OpenAI Realtime 공통).
 
-## Function Callingについて
-Function CallingはChatGPT等のLLMが提供する機能の一つです。プロンプトに関数群の定義を記述しておくと、リクエストに応じてLLMが使うべき関数の名前と引数を返答してくれます（関数はM5Stack側で実行します）。
+## 실시간 빌드(`m5stack-cores3-realtime`)에서 쓸 수 있는 도구
 
-## Function Callingで呼び出せる機能
-本ソフトですでに実装しているFunction Callingの機能の一覧を下表に示します。プロンプトや関数の実装は FunctionCall.cpp にまとめています。リクエストに応じてｽﾀｯｸﾁｬﾝが関数を使いこなしてくれます。FunctionCall.cppを改造することで、新たな機能を追加するなどのカスタマイズができます。
+| 도구 | 하는 일 | 말 예시 |
+|---|---|---|
+| `get_time` / `get_date` / `get_week` | 지금 시각·날짜·요일 | "지금 몇 시야?" |
+| `timer` / `timer_change` | 타이머(알람·전원 끄기) 설정, 취소 | "3분 타이머 맞춰줘" |
+| `get_weather` | 날씨 (wttr.in) | "오늘 날씨 어때?" |
+| `get_air_quality` | 미세먼지 (에어코리아 또는 공개 프록시) | "미세먼지 어때?" |
+| `get_school_meal` | 학교 급식 (NEIS) | "오늘 급식 뭐야?" |
+| `get_todos` / `get_schedules` | 할일·일정 (Nexusive, 키가 있을 때) | "오늘 할일 알려줘" |
+| `play_sound` | SD 효과음 재생 | "생일 축하 노래 틀어줘" |
+| `set_avatar_expression` | 대화 감정에 맞춰 표정 바꾸기 | (AI가 스스로 호출) |
+| `set_sleep_mode` | 잠자기(밤 모드)·깨어나기 | "이제 자" |
+| `update_memory` | 장기 기억 저장 (기억 기능이 켜져 있을 때) | (AI가 스스로 호출) |
 
+- 지역·학교 값은 README의 *지역·학교 정보 변경*을 참고해 바꿔야 합니다.
+- MCP 서버의 도구도 추가로 쓸 수 있습니다. [MCP 설정](mcp.md)
 
-| No. | 機能 | 使用例 | デモ | 補足 |
-| --- | --- | --- | --- | --- |
-| 1 | 時刻 | 「今何時？」<br>「今日は何日？」<br>「今日は何曜日？」| |
-| 2 | タイマー | 「3分のアラームをセットして」<br>「1時間後にパワーオフして」<br> 「タイマーをキャンセルして」| [動画(X)](https://twitter.com/motoh_tw/status/1675171545533251584) |
-| 3 | ウェイクワード登録 | 「ウェイクワードを登録」<br>「ウェイクワードを有効化」||CoreS3のみ|
-| 4 | リマインダ | 「新しいリマインダを設定して」|[動画(X)](https://twitter.com/motoh_tw/status/1784956121016627358)||
+## 이 포크에서 쓰지 않는 업스트림 도구
 
-
+- 호출어(웨이크워드) 등록·켜기·삭제: 호출어 기능을 빌드에서 뺐습니다(`-DENABLE_WAKEWORD` 해제).
+- 리마인더(`reminder`)·`ask` 등 확장 도구: `USE_EXTENSION_FUNCTIONS`가 꺼져 있어 빌드되지 않습니다. 대신 웹 설정의 예약 메시지를 씁니다.
