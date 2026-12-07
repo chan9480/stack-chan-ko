@@ -16,7 +16,6 @@
 #include "share/SDUtil.h"
 #include "Gesture.h"
 #include "face/RoboEyesView.h"   // 챗 모드 얼굴 = RoboEyes 눈
-#include "NightMode.h"           // 탭하면 깨어나기(자는 중 판정/해제)
 
 using namespace m5avatar;
 
@@ -109,13 +108,6 @@ void RealtimeAiMod::btnC_pressed(void)
 
 void RealtimeAiMod::display_touched(int16_t x, int16_t y)
 {
-  // 자는 중("잘자"/밤모드)이면 아무 곳이나 탭하면 깨어남(대화 토글은 다음 탭부터).
-  if (night_mode_is_night())
-  {
-    night_mode_force_sleep(false);   // 깨우기(스케줄 복귀 + 화면 밝게)
-    sw_tone();
-    return;
-  }
   // A screen tap only makes Stack-chan look where you touched (ScreenTouch).
   // Listening is started/stopped by a head double tap instead, so the two no
   // longer fire together.
@@ -125,10 +117,12 @@ void RealtimeAiMod::display_touched(int16_t x, int16_t y)
 
 void RealtimeAiMod::head_double_tapped(void)
 {
-  // 자는 중이면 두 번 톡톡으로도 깨어남(대화 토글은 다음 톡톡부터).
-  if (night_mode_is_night())
-  {
-    night_mode_force_sleep(false);
+  // 말하는 중이면 말 끊기: 재생을 멈추고 바로 듣는다(WS 태스크가 처리).
+  // 발화 중엔 WS 태스크가 mutexAudio 를 쥐고 있으므로, 먼저 끊기를 요청한 뒤
+  // 차임을 울린다(차임은 끊기 처리로 mutex 가 풀린 뒤 곧바로 재생된다).
+  if (pRtLLM->isSpeaking()) {
+    if (!pRtLLM->supportsInterrupt()) { Serial.println("[head] double tap ignored while speaking"); return; }
+    pRtLLM->requestInterrupt();
     sw_tone();
     return;
   }
@@ -170,7 +164,6 @@ void RealtimeAiMod::idle(void)
   alarmEventHandler();
 
   // 취침 모드 듣기 중지/복구 (스케줄 처리보다 먼저)
-  nightListenGuard();
 
   //スケジューラ処理
   if(!isOffline){
@@ -183,12 +176,13 @@ void RealtimeAiMod::idle(void)
   bool speaking = pRtLLM->isSpeaking();
   if (!roboeyes_view_qr_shown()) {
     if (speaking)                       roboeyes_view_set_status("");           // 발화 중엔 눈으로 표현
-    else if (night_mode_is_sleeping())       roboeyes_view_set_status("");           // 자는 중엔 상태문구 숨김(눈 감김)
     else if (pRtLLM->isRealtimeRecording())  roboeyes_view_set_status("듣는 중...");
     else                                     roboeyes_view_set_status("");           // 대기 중엔 안내 문구 없음(듣는 중일 때만 표시)
   }
   // 말하는 눈: 발화 중 오디오 레벨(0~15000)을 0~1로 정규화해 전달(입 대체 미세 진동)
   roboeyes_view_set_talk(speaking ? (pRtLLM->getAudioLevel() / 12000.0f) : 0.0f);
+  roboeyes_view_set_thinking(pRtLLM->thinking);
+  roboeyes_view_set_listening(pRtLLM->isRealtimeRecording());
 
   roboeyes_view_render();   // 30fps, sd_pause 중엔 스킵
 }
@@ -237,21 +231,5 @@ void RealtimeAiMod::toggleRealtimeRecord(void)
   }
 }
 
-// 취침 진입 시 마이크 녹음을 멈춘다(자는 동안 주변 소리에 반응 안 하게).
-// 깨어날 때 자동으로 다시 듣지는 않는다(2026-12-07 사용자 요청) — 머리 두 번 톡톡으로 시작.
-// idle() 에서 매 틱 호출.
-void RealtimeAiMod::nightListenGuard(void)
-{
-  bool sleeping = night_mode_is_sleeping();
-  if (sleeping && !sleepHandled) {
-    if (pRtLLM->isRealtimeRecording() || pRtLLM->userConversation) {
-      pRtLLM->endUserConversation();
-      Serial.println("[night] sleep → stop listening (mic off)");
-    }
-    sleepHandled = true;
-  } else if (!sleeping && sleepHandled) {
-    sleepHandled = false;
-  }
-}
 
 #endif //REALTIME_API

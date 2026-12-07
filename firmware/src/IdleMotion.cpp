@@ -5,8 +5,8 @@
 #include <ArduinoJson.h>
 #include <Avatar.h>
 #include "IdleMotion.h"
+#include "logic/IdleTiming.h"
 #include "Gesture.h"
-#include "NightMode.h"
 #include "Robot.h"
 #if defined(REALTIME_API)
 #include "llm/RealtimeLLMBase.h"
@@ -28,20 +28,34 @@ static const Expression IDLE_EXPR[] = {
 #define IDLE_EXPR_COUNT 6
 
 struct IdleConfig {
-    // "혼자 움직임" is split by what moves (web: 표정 / 행동):
-    bool faceEnabled    = true;  // 표정: screen only — idle expressions, eye wander, breathing
-    bool motionEnabled  = true;  // 행동: motors — idle head gestures, head following the eyes
-    int  minIntervalSec = 4;     // min seconds between idle actions
-    int  maxIntervalSec = 12;    // max seconds between idle actions
-    int  quietAfterSec  = 3;     // stay calm this long after speech ends
-    int  energy         = 5;     // 1..10, higher = more frequent (scales intervals)
-    bool gestureEnabled = true;  // play matching head motion with the expression
+    // Web "혼자 움직임 (표정)": faceEnabled — expressions + eye wander + breathing
+    //   (screen only) with energy / min|maxIntervalSec.
+    // Web "혼자 움직임 (행동)", each independent:
+    //   motionEnabled  — "아무 일 없을 때 움직이기": the head looks around on its
+    //                    own (logic/IdleHead.h, servo task) with motionEnergy /
+    //                    motionMin|MaxIntervalSec. Off = head front while idle.
+    //   speakMotion    — "말할 때 고개 같이 움직이기".
+    //   torqueRelease  — release servo torque when still.
+    // Web "페르소나": gestureEnabled ("표정에 맞춰 고개 제스처", Gesture.cpp
+    //   gesture_follow_expression_tick) and ledStatus.
+    bool faceEnabled    = true;
+    bool motionEnabled  = true;
+    int  minIntervalSec = 4;     // 표정: min seconds between expression changes
+    int  maxIntervalSec = 12;    // 표정: max seconds
+    int  energy         = 5;     // 표정: 1..10, higher = more frequent
+    int  motionMinIntervalSec = 4;    // 행동: min seconds between gestures
+    int  motionMaxIntervalSec = 12;   // 행동: max seconds
+    int  motionEnergy   = 5;          // 행동: 1..10
+    int  quietAfterSec  = 3;     // stay calm this long after speech ends (both)
+    bool gestureEnabled = true;  // 페르소나: head gesture whenever the expression changes
+    bool speakMotion    = true;  // small nods / look shifts while talking (independent)
     bool gazeWander     = true;  // random on-screen eye gaze drift
     bool blinkEnabled   = true;  // occasional blink
     int  blinkMinSec    = 3;
     int  blinkMaxSec    = 9;
     bool breath         = true;  // on-screen eye breathing + micro-saccades (no servo)
     bool torqueRelease  = true;  // release servo torque when the head is still (SCS only)
+    bool ledStatus      = true;  // body LED ring shows listening / thinking / speaking
     // weights for [Neutral, Happy, Sleepy, Doubt, Sad, Angry]
     int  exprWeights[IDLE_EXPR_COUNT] = { 5, 6, 2, 3, 1, 1 };
 };
@@ -68,6 +82,22 @@ bool idle_motion_held() { return (int32_t)(millis() - g_holdUntil) < 0; }
 bool idle_motion_breath() {
     portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.faceEnabled && g_cfg.breath; portEXIT_CRITICAL(&g_cfgMux); return v;
 }
+uint32_t idle_motion_head_gap_ms() {
+    int mn, mx, en;
+    portENTER_CRITICAL(&g_cfgMux);
+    mn = g_cfg.motionMinIntervalSec; mx = g_cfg.motionMaxIntervalSec; en = g_cfg.motionEnergy;
+    portEXIT_CRITICAL(&g_cfgMux);
+    return logic::idle_interval_ms(mn, mx, en, (uint32_t)random(mx - mn + 1));
+}
+bool idle_motion_gesture_enabled() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.gestureEnabled; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_speak_motion() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.speakMotion; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
+bool idle_motion_led_status() {
+    portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.ledStatus; portEXIT_CRITICAL(&g_cfgMux); return v;
+}
 bool idle_motion_torque_release() {
     portENTER_CRITICAL(&g_cfgMux); bool v = g_cfg.torqueRelease; portEXIT_CRITICAL(&g_cfgMux); return v;
 }
@@ -87,6 +117,11 @@ static void clampConfig(IdleConfig& c) {
     if (c.quietAfterSec < 0)   c.quietAfterSec = 0;
     if (c.energy < 1)  c.energy = 1;
     if (c.energy > 10) c.energy = 10;
+    if (c.motionMinIntervalSec < 1) c.motionMinIntervalSec = 1;
+    if (c.motionMaxIntervalSec < c.motionMinIntervalSec) c.motionMaxIntervalSec = c.motionMinIntervalSec;
+    if (c.motionMaxIntervalSec > 600) c.motionMaxIntervalSec = 600;
+    if (c.motionEnergy < 1)  c.motionEnergy = 1;
+    if (c.motionEnergy > 10) c.motionEnergy = 10;
     if (c.blinkMinSec < 1) c.blinkMinSec = 1;
     if (c.blinkMaxSec < c.blinkMinSec) c.blinkMaxSec = c.blinkMinSec;
     int wsum = 0;
@@ -117,6 +152,11 @@ static void load_from_spiffs() {
     c.maxIntervalSec = doc["maxIntervalSec"] | c.maxIntervalSec;
     c.quietAfterSec  = doc["quietAfterSec"]  | c.quietAfterSec;
     c.energy         = doc["energy"]         | c.energy;
+    // Older files had one energy/interval for both: they seed the 행동 values.
+    c.motionMinIntervalSec = doc["motionMinIntervalSec"] | c.minIntervalSec;
+    c.motionMaxIntervalSec = doc["motionMaxIntervalSec"] | c.maxIntervalSec;
+    c.motionEnergy   = doc["motionEnergy"]   | c.energy;
+    c.speakMotion    = doc["speakMotion"]    | c.speakMotion;
     c.gestureEnabled = doc["gestureEnabled"] | c.gestureEnabled;
     c.gazeWander     = doc["gazeWander"]     | c.gazeWander;
     c.blinkEnabled   = doc["blinkEnabled"]   | c.blinkEnabled;
@@ -124,6 +164,7 @@ static void load_from_spiffs() {
     c.blinkMaxSec    = doc["blinkMaxSec"]    | c.blinkMaxSec;
     c.breath         = doc["breath"]         | c.breath;
     c.torqueRelease  = doc["torqueRelease"]  | c.torqueRelease;
+    c.ledStatus      = doc["ledStatus"]      | c.ledStatus;
     JsonArray w = doc["exprWeights"].as<JsonArray>();
     if (!w.isNull()) {
         for (int i = 0; i < IDLE_EXPR_COUNT && i < (int)w.size(); i++) c.exprWeights[i] = w[i];
@@ -143,6 +184,10 @@ static void buildJson(const IdleConfig& c, String& out) {
     doc["maxIntervalSec"] = c.maxIntervalSec;
     doc["quietAfterSec"]  = c.quietAfterSec;
     doc["energy"]         = c.energy;
+    doc["motionMinIntervalSec"] = c.motionMinIntervalSec;
+    doc["motionMaxIntervalSec"] = c.motionMaxIntervalSec;
+    doc["motionEnergy"]   = c.motionEnergy;
+    doc["speakMotion"]    = c.speakMotion;
     doc["gestureEnabled"] = c.gestureEnabled;
     doc["gazeWander"]     = c.gazeWander;
     doc["blinkEnabled"]   = c.blinkEnabled;
@@ -150,6 +195,7 @@ static void buildJson(const IdleConfig& c, String& out) {
     doc["blinkMaxSec"]    = c.blinkMaxSec;
     doc["breath"]         = c.breath;
     doc["torqueRelease"]  = c.torqueRelease;
+    doc["ledStatus"]      = c.ledStatus;
     JsonArray w = doc.createNestedArray("exprWeights");
     for (int i = 0; i < IDLE_EXPR_COUNT; i++) w.add(c.exprWeights[i]);
     serializeJson(doc, out);
@@ -180,6 +226,10 @@ bool idle_motion_set_json(const String& json) {
     if (doc.containsKey("maxIntervalSec")) c.maxIntervalSec = doc["maxIntervalSec"];
     if (doc.containsKey("quietAfterSec"))  c.quietAfterSec  = doc["quietAfterSec"];
     if (doc.containsKey("energy"))         c.energy         = doc["energy"];
+    if (doc.containsKey("motionMinIntervalSec")) c.motionMinIntervalSec = doc["motionMinIntervalSec"];
+    if (doc.containsKey("motionMaxIntervalSec")) c.motionMaxIntervalSec = doc["motionMaxIntervalSec"];
+    if (doc.containsKey("motionEnergy"))   c.motionEnergy   = doc["motionEnergy"];
+    if (doc.containsKey("speakMotion"))    c.speakMotion    = doc["speakMotion"];
     if (doc.containsKey("gestureEnabled")) c.gestureEnabled = doc["gestureEnabled"];
     if (doc.containsKey("gazeWander"))     c.gazeWander     = doc["gazeWander"];
     if (doc.containsKey("blinkEnabled"))   c.blinkEnabled   = doc["blinkEnabled"];
@@ -187,6 +237,7 @@ bool idle_motion_set_json(const String& json) {
     if (doc.containsKey("blinkMaxSec"))    c.blinkMaxSec    = doc["blinkMaxSec"];
     if (doc.containsKey("breath"))         c.breath         = doc["breath"];
     if (doc.containsKey("torqueRelease"))  c.torqueRelease  = doc["torqueRelease"];
+    if (doc.containsKey("ledStatus"))      c.ledStatus      = doc["ledStatus"];
     JsonArray w = doc["exprWeights"].as<JsonArray>();
     if (!w.isNull()) {
         for (int i = 0; i < IDLE_EXPR_COUNT && i < (int)w.size(); i++) c.exprWeights[i] = w[i];
@@ -231,7 +282,8 @@ static bool is_speaking() {
 }
 
 static void idle_task(void* arg) {
-    uint32_t nextActionAt = millis() + 2000;
+    uint32_t nextFaceAt   = millis() + 2000;
+    uint32_t nextMotionAt = millis() + 3000;
     uint32_t lastSpeakMs  = 0;
 
     for (;;) {
@@ -258,36 +310,16 @@ static void idle_task(void* arg) {
 
         if (now - lastSpeakMs < (uint32_t)c.quietAfterSec * 1000UL) continue;
 
-        // energy 1..10 scales interval: energy 10 ≈ ×0.5, energy 1 ≈ ×1.5
-        float scale = 1.5f - (c.energy - 1) * (1.0f / 9.0f);
-        if (scale < 0.2f) scale = 0.2f;
-
-        // --- Main idle action ---
-        if (now >= nextActionAt) {
-            bool night = night_mode_is_night();
-            int idx = pickExpr(c);
-            // At night, mostly look sleepy and move less.
-            if (night && random(100) < 70) idx = 2;  // Sleepy
-            // 표정 (screen): expression + gaze on the display.
-            if (c.faceEnabled) {
-                avatar.setExpression(IDLE_EXPR[idx]);
-                if (c.gazeWander) {
-                    float gx = (random(201) - 100) / 100.0f;  // -1.0 .. 1.0
-                    float gy = (random(201) - 100) / 100.0f;
-                    avatar.setGaze(gy, gx);
-                }
+        // --- 표정 (screen): expression + gaze, own energy/interval ---
+        if (c.faceEnabled && (int32_t)(now - nextFaceAt) >= 0) {
+            avatar.setExpression(IDLE_EXPR[pickExpr(c)]);
+            if (c.gazeWander) {
+                float gx = (random(201) - 100) / 100.0f;  // -1.0 .. 1.0
+                float gy = (random(201) - 100) / 100.0f;
+                avatar.setGaze(gy, gx);
             }
-            // 행동 (motors): the matching head gesture.
-            if (c.motionEnabled && c.gestureEnabled) {
-                gesture_play(IDLE_EXPR[idx]);
-            }
-
-            int span = c.maxIntervalSec - c.minIntervalSec;
-            uint32_t base = c.minIntervalSec + (span > 0 ? (uint32_t)random(span) : 0);
-            uint32_t interval = (uint32_t)(base * 1000UL * scale);
-            if (night) interval *= 2;     // calmer at night
-            if (interval < 800) interval = 800;
-            nextActionAt = now + interval;
+            nextFaceAt = now + logic::idle_interval_ms(c.minIntervalSec, c.maxIntervalSec, c.energy,
+                                                       (uint32_t)random(c.maxIntervalSec - c.minIntervalSec + 1));
         }
     }
 }

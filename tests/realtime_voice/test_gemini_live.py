@@ -89,7 +89,7 @@ def send_frame(sock, opcode, payload):
     sock.sendall(bytes(header) + masked)
 
 
-def open_live_session(api_key, model):
+def open_live_session(api_key, model, tools=None, instruction=None):
     raw = socket.create_connection((HOST, 443), timeout=20)
     sock = ssl.create_default_context().wrap_socket(raw, server_hostname=HOST)
     sock.settimeout(20)
@@ -137,9 +137,9 @@ def open_live_session(api_key, model):
             },
             "contextWindowCompression": {"slidingWindow": {}},
             "sessionResumption": {},
-            "tools": [{"functionDeclarations": []}, {"googleSearch": {}}],
+            "tools": [{"functionDeclarations": tools or []}] + ([] if tools else [{"googleSearch": {}}]),
             "systemInstruction": {
-                "parts": [{"text": "You are an AI robot named Stack-chan. Please speak in Japanese."}],
+                "parts": [{"text": instruction or "You are an AI robot named Stack-chan. Please speak in Japanese."}],
                 "role": "user",
             },
         }

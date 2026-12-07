@@ -75,9 +75,10 @@ As shown below, select "env:m5stack-core2(s3)-realtime" in the VSCode (Platformi
 1. After boot the RoboEyes face appears and the Gemini Live (or OpenAI) session connects. No prompt text is shown while idle.
 2. **Tap the head touch sensor twice quickly** to start: a rising chime plays and "듣는 중..." (listening) appears at the bottom of the screen. Tap twice again to stop (falling chime).
 3. After Stack-chan answers it keeps listening, but only in a conversation the user started with the double tap. After lines Stack-chan says on its own (petting / fall / battery remarks, bedtime greeting, scheduled messages) the mic stays off.
-4. The conversation ends after 30 seconds without speech (and when it goes to sleep).
+4. The conversation ends after 30 seconds without speech.
+5. Double-tapping the head while Stack-chan is talking cuts it off and starts listening right away.
 
-- Touching the screen only makes Stack-chan look toward the touch (or wakes it up); it does not start listening.
+- Touching the screen only makes Stack-chan look toward the touch; it does not start listening.
 
 ## Function Calling and MCP
 Function calling and MCP implemented using function calling can also be used. By default, Function Calling enables the clock and alarm functions, allowing you to respond to requests such as "What time is it now?" or "Set an alarm for three minutes". For MCP, you need to start the MCP server on a Linux PC and configure the destination MCP server with YAML. For details, see [here](mcp.md).

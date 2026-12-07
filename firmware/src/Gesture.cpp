@@ -5,7 +5,6 @@
 #include "Gesture.h"
 #include "Robot.h"
 #include "IdleMotion.h"   // idle_motion_face_enabled — resting face when idle 표정 is off
-#include "NightMode.h"
 
 using namespace m5avatar;
 
@@ -51,7 +50,7 @@ static void gesture_task(void* arg) {
     Serial.printf("[gesture] dequeued expression=%d\n", (int)e);
     switch(e){
       case Expression::Happy: {
-        // 긍정/기쁨 = 상하로 빠르게 끄덕끄덕 (degY 음수 = 고개 숙임, 0 = 중앙). 좌우 흔들기에서 변경.
+        // 긍정/기쁨 = 상하로 빠르게 끄덕끄덕. 좌우 흔들기에서 변경.
         // 범위 살짝 축소(-22→-15) + 속도 향상(160/140→100/85ms).
         const GestureStep s[] = {{0, -15, 100}, {0, 0, 85}, {0, -15, 100}, {0, 0, 85}};
         play_sequence(s, 4, 0);
@@ -112,6 +111,7 @@ static volatile bool     s_reactActive = false;
 static volatile int      s_reactExpr = 0;
 static volatile uint32_t s_reactUntil = 0;
 static volatile int      s_prevExpr = 0;   // expression before the reaction started
+static volatile int      s_gestureFor = -1; // reaction asked for its gesture (even if the face didn't change)
 
 void reaction_expression(m5avatar::Expression e, uint32_t holdMs) {
   // Remember what the face was showing before this reaction, so it can go
@@ -119,6 +119,7 @@ void reaction_expression(m5avatar::Expression e, uint32_t holdMs) {
   // interrupts another one keeps the original "before" face.
   if (!s_reactActive) s_prevExpr = (int)avatar.getExpression();
   avatar.setExpression(e);
+  s_gestureFor = (int)e;   // a reaction always gets its gesture (gesture_follow_expression_tick)
   if (e == m5avatar::Expression::Neutral) { s_reactActive = false; return; }
   s_reactExpr = (int)e;
   s_reactUntil = millis() + holdMs;
@@ -138,10 +139,29 @@ void reaction_expression_tick() {
   // Only undo our own expression; something else (idle motion, night mode)
   // may have changed it since. Go back to the face shown before the reaction,
   // except: with idle 표정 off the resting face is Neutral (5e00d64), and a
-  // leftover Sleepy face outside night mode would look odd.
+  // leftover Sleepy face becomes Neutral.
   if ((int)avatar.getExpression() != s_reactExpr) return;
   int back = s_prevExpr;
   if (!idle_motion_face_enabled()) back = (int)m5avatar::Expression::Neutral;
-  if (back == (int)m5avatar::Expression::Sleepy && !night_mode_is_night()) back = (int)m5avatar::Expression::Neutral;
+  if (back == (int)m5avatar::Expression::Sleepy) back = (int)m5avatar::Expression::Neutral;   // a leftover sleepy face looks odd
   avatar.setExpression((m5avatar::Expression)back);
+}
+
+// "표정에 맞춰 고개 제스처" (web 페르소나 → idlemotion gestureEnabled): the head
+// plays the matching gesture whenever the face changes, whatever changed it
+// (idle 표정, reactions, the model's set_avatar_expression), and once for every
+// reaction even if the face was already showing it. Neutral has no gesture.
+// One place instead of gesture_play() calls scattered over the reactions.
+void gesture_follow_expression_tick() {
+  static int last = -1;
+  int now = (int)avatar.getExpression();
+  int forced = s_gestureFor;
+  s_gestureFor = -1;
+  bool changed = (now != last);
+  last = now;
+  if (!changed && forced < 0) return;
+  if (!idle_motion_gesture_enabled()) return;
+  int e = forced >= 0 ? forced : now;
+  if (e == (int)m5avatar::Expression::Neutral) return;
+  gesture_play((m5avatar::Expression)e);
 }

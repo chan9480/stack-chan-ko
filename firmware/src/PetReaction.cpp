@@ -8,6 +8,7 @@
 #include <M5Unified.h>
 #include <Avatar.h>
 #include "PetReaction.h"
+#include "face/RoboEyesView.h"
 #include "Gesture.h"
 #include "IdleMotion.h"
 #include "CameraVision.h"
@@ -172,7 +173,7 @@ bool pet_reaction_fire() {
 
     Serial.println("[pet] reaction fired");
     reaction_expression(Expression::Happy);
-    gesture_play(Expression::Happy);
+    roboeyes_view_decorate(ROBOEYES_DECO_BLUSH, 2200);   // 볼 홍조(빗금)
     g_petSfxAt = now + PET_SFX_DELAY_MS;   // "pet" sound after the face has changed (see pet_reaction_tick)
     idle_motion_hold(2500);
 

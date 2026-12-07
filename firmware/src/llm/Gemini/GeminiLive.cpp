@@ -110,6 +110,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
       p_this->setupDone = false;
       p_this->goAwayPending = false;
       p_this->lastServerMsgMs = 0;
+      p_this->dropTurnAudio = false;
+      p_this->thinking = false;
 
       // Gemini Liveは応答の音声が長くなると途中でDisconnectすることがあるため、ストリーミング再生の終了処理を行う。
       // ※Disconnectの原因究明までの暫定処置
@@ -224,7 +226,7 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 Serial.printf("[WSc] setupComplete\n");
                 p_this->setupDone = true;
                 p_this->noteEvent(p_this->resumeHandle.length() ? "setupComplete (resumed)" : "setupComplete");
-                avatar.setSpeechText("터치해서 시작");
+                avatar.setSpeechText("");
 
 #if 0   // for debug (音声の代わりにテキストのプロンプトを入力する)
                 String text_base64;
@@ -241,6 +243,8 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 if (!part["text"].isNull()) Serial.printf("[WSc] modelTurn text: %s\n", part["text"].as<const char*>());
 #ifndef REALTIME_API_WITH_TTS
                 if (!part["inlineData"]["data"].isNull()) {
+                  if (p_this->dropTurnAudio) continue;   // rest of a reply the user cut off
+                  p_this->thinking = false;
                   if (p_this->speaking == false) {
                     Serial.printf("[WSc] model audio started\n");
                     p_this->stopRealtimeRecord();
@@ -261,6 +265,15 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
               if(!p_this->msgDoc["toolCall"]["functionCalls"][0].isNull()){
                 Serial.printf("[WSc] toolCall: %s\n", payload);
                 JsonArray calls = p_this->msgDoc["toolCall"]["functionCalls"].as<JsonArray>();
+                // "생각 중" face/LED only for tools that take a while (network,
+                // MCP). The model calls set_avatar_expression on nearly every
+                // reply; that and play_sound are instant and must not trigger it.
+                if (!p_this->dropTurnAudio) {
+                  for (JsonObject call : calls) {
+                    const char* n = call["name"] | "";
+                    if (strcmp(n, "set_avatar_expression") != 0 && strcmp(n, "play_sound") != 0) { p_this->thinking = true; break; }
+                  }
+                }
                 SpiRamJsonDocument toolResponseDoc(4096);
                 JsonArray responses = toolResponseDoc["toolResponse"]["functionResponses"].to<JsonArray>();
 
@@ -286,9 +299,22 @@ static void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
                 Serial.printf("[WSc] function response: %s\n", json.c_str());
                 p_this->webSocket.sendTXT(json);
               }
+              if (p_this->msgDoc["serverContent"]["interrupted"] | false) {
+                // The server stopped the reply (barge-in): nothing more of it will come.
+                Serial.println("[WSc] interrupted");
+                p_this->lastServerMsgMs = 0;   // that turn is over; a new reply re-arms the watchdog
+                p_this->dropTurnAudio = false;
+                p_this->thinking = false;
+              }
               if(!p_this->msgDoc["serverContent"]["turnComplete"].isNull()){
                 Serial.printf("[WSc] turnComplete: %s\n", payload);
                 p_this->lastServerMsgMs = 0;   // disarm watchdog
+                p_this->thinking = false;
+                if (p_this->dropTurnAudio) {
+                  // End of a reply the user interrupted: playback was already
+                  // stopped and listening started in onWebSocketTick.
+                  p_this->dropTurnAudio = false;
+                }
 
 #ifndef REALTIME_API_WITH_TTS
                 // Only undo the mic→speaker handoff if this turn made one. A turn
@@ -427,6 +453,29 @@ void GeminiLive::pushUserText(const String& text)
 
 void GeminiLive::onWebSocketTick()
 {
+  // (-1) Barge-in (head double tap while talking). Runs on this task because
+  // playback and mutexAudio belong to it.
+  if (interruptRequest) {
+    interruptRequest = false;
+    if (speaking) {
+#ifndef REALTIME_API_WITH_TTS
+      M5.Speaker.stop();
+      M5.Speaker.end();
+      M5.Mic.begin();
+      exitMutexAudio();
+      for (int i = 0; i < 2; i++) memset(audioBuf[i], 0, 100 * 1024);
+#endif
+      speaking = false;
+      dropTurnAudio = true;          // until turnComplete / interrupted
+      lastServerMsgMs = millis();    // watchdog still guards a turn that never ends
+      Serial.println("[Gemini] user interrupt: playback stopped");
+    }
+    thinking = false;
+    noteEvent("user interrupt");
+    beginUserConversation();
+    return;
+  }
+
   // (0) Persona switch: drop the session so the next setup carries the new role.
   // The resumption handle would restore the old system instruction, so clear it.
   if (reconnectRequest) {

@@ -95,6 +95,20 @@ public:
     void endUserConversation()   { userConversation = false; stopRealtimeRecord(); }
     void resumeRecordIfUserConversation() { if (userConversation) startRealtimeRecord(); }
 
+    // Barge-in: the user double-taps the head while Stack-chan is talking.
+    // Called from the loop task; the provider handles it on the WebSocket task
+    // (stops playback, releases mutexAudio, drops the rest of that reply's
+    // audio, starts a user conversation). Providers that can't do this return
+    // false from supportsInterrupt() and the tap is ignored while speaking.
+    virtual bool supportsInterrupt() { return false; }
+    void requestInterrupt() { interruptRequest = true; }
+    volatile bool interruptRequest = false;
+    volatile bool dropTurnAudio = false;    // ignore audio until the interrupted turn ends
+
+    // True while a tool call is running (before the reply's audio starts):
+    // the face shows a "thinking" look and the LED ring turns purple.
+    volatile bool thinking = false;
+
     int base64_decode(const char* input, int size, char* output);
     void hexdump(const void *mem, uint32_t len, uint8_t cols = 16);
     void streamAudioDelta(String& delta);

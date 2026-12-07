@@ -6,13 +6,14 @@
 #include "llm/ChatGPT/FunctionCall.h"
 #include "Robot.h"
 #include "share/Version.h"
+#include "Brightness.h"
+#include "logic/DeviceLevels.h"
 #include "MySchedule.h"
 #include "Volume.h"
 #include "IdleMotion.h"
 #include "PetReaction.h"
 #include "ScreenTouch.h"
 #include "BatteryReaction.h"
-#include "NightMode.h"
 #include "Proximity.h"
 #include "WifiConfig.h"
 #include "CameraVision.h"
@@ -264,6 +265,22 @@ void handle_volume_set() {
   }
 }
 
+// ---- Screen brightness (applied on the loop task, see Brightness.h) -------
+void handle_brightness_get() {
+  server.send(200, "application/json", String("{\"percent\":") + logic::brightness_to_percent(brightness_get()) +
+                                        ",\"raw\":" + brightness_get() + "}");
+}
+void handle_brightness_set() {
+  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
+  DynamicJsonDocument d(128);
+  if (deserializeJson(d, server.arg("plain")) || !d.containsKey("percent")) {
+    server.send(400, "text/plain", "expected {\"percent\":0..100}");
+    return;
+  }
+  brightness_request(logic::percent_to_brightness(d["percent"] | 70));
+  server.send(200, "text/plain", "ok");
+}
+
 // ---- Idle motion (random expression/behaviour) -----------------------------
 void handle_idle_get() {
   server.send(200, "application/json", idle_motion_get_json());
@@ -304,7 +321,6 @@ void handle_status() {
     doc["mode"] = g_inAiMod ? "AI 대화" : "다른 모드 (상태/포토프레임/RoboEyes) — 쓰다듬기·말걸기 꺼짐";
   }
   doc["fwVersion"] = FW_VERSION;
-  doc["nightSleeping"] = night_mode_is_sleeping();
   doc["wifiRssi"] = WiFi.RSSI();
   doc["ip"] = WiFi.localIP().toString();
   doc["heapInternal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -328,6 +344,7 @@ void handle_status() {
   if (robot && robot->servo) {
     doc["servoType"] = robot->servo->servoType();
     doc["torqueReleased"] = robot->servo->torqueReleased();
+    doc["servoBlocked"] = robot->servo->blockedCount();
   }
 #endif
   DynamicJsonDocument ht(192);
@@ -374,16 +391,6 @@ void handle_batt_set() {
 }
 
 // ---- Night mode ------------------------------------------------------------
-void handle_night_get() {
-  server.send(200, "application/json", night_mode_get_json());
-}
-void handle_night_set() {
-  if (server.method() != HTTP_POST) { server.send(405, "text/plain", "POST only"); return; }
-  if (night_mode_set_json(server.arg("plain")))
-    server.send(200, "text/plain", "ok");
-  else
-    server.send(400, "text/plain", "invalid JSON or write failed");
-}
 
 // ---- Eye color (감정별 눈 그라데이션) --------------------------------------
 void handle_eyecolor_get() {
@@ -745,10 +752,12 @@ void init_web_server(void)
   server.on("/speak_now", HTTP_POST, handle_speak_now);
   server.on("/volume_get", handle_volume_get);
   server.on("/volume_set", HTTP_POST, handle_volume_set);
+  server.on("/brightness_get", handle_brightness_get);
+  server.on("/brightness_set", HTTP_POST, handle_brightness_set);
   // Idle motion
   server.on("/idle_get", handle_idle_get);
   server.on("/idle_set", HTTP_POST, handle_idle_set);
-  // Idle talk / pet reaction / night mode
+  // Pet reaction
   server.on("/status", handle_status);
   server.on("/head_sensor_debug", []() { server.send(200, "application/json", head_sensor_debug_json()); });
   server.on("/shake_debug", []() { server.send(200, "application/json", body_shake_debug_json()); });
@@ -763,8 +772,6 @@ void init_web_server(void)
   server.on("/screen_touch_set", HTTP_POST, handle_screen_touch_set);
   server.on("/batt_get", handle_batt_get);
   server.on("/batt_set", HTTP_POST, handle_batt_set);
-  server.on("/night_get", handle_night_get);
-  server.on("/night_set", HTTP_POST, handle_night_set);
   // Eye color (감정별 눈 그라데이션)
   server.on("/eyecolor_get", handle_eyecolor_get);
   server.on("/eyecolor_set", HTTP_POST, handle_eyecolor_set);

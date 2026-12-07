@@ -89,6 +89,12 @@
       </div>
       <p class="note">대화하며 자동으로 갱신되지만, 중요한 정보가 사라지면 여기서 직접 고쳐 저장하세요. ("User Info:" 접두어는 자동 처리)</p>
       <div id="memoryStatus" class="status"></div>
+
+      <label style="margin-top:1em">표현</label>
+      <label style="font-weight:normal"><input type="checkbox" id="personaGesture"> 표정에 맞춰 고개 제스처 (표정이 바뀌거나 반응할 때 끄덕임 등)</label>
+      <label style="font-weight:normal"><input type="checkbox" id="personaLed"> 몸통 LED로 상태 표시 (듣는 중 파랑 · 생각 중 보라 · 말하는 중 초록)</label>
+      <button type="button" id="personaExprSaveBtn">표현 저장</button>
+      <div id="personaExprStatus" class="status"></div>
     </div>
   </details>
 
@@ -134,7 +140,7 @@
 
   <!-- ============ 볼륨 ============ -->
   <details>
-    <summary>볼륨</summary>
+    <summary>볼륨 · 화면 밝기</summary>
     <div class="body">
       <div class="inline-range">
         <input type="range" id="volSlider" min="0" max="255" step="1">
@@ -142,34 +148,33 @@
       </div>
       <button type="button" id="volSaveBtn">볼륨 저장</button>
       <div id="volStatus" class="status"></div>
+      <label style="margin-top:0.8em">화면 밝기 (%)</label>
+      <div class="inline-range">
+        <input type="range" id="briSlider" min="0" max="100" step="1">
+        <span id="briReadout" class="big">--</span>
+      </div>
+      <button type="button" id="briSaveBtn">밝기 저장</button>
+      <div id="briStatus" class="status"></div>
+      <p class="note">음성으로도 바꿀 수 있어요: "소리 좀 줄여줘", "화면 조금 어둡게".</p>
     </div>
   </details>
 
-  <!-- ============ 움직임 (Idle) ============ -->
+  <!-- ============ 혼자 움직임 (표정) ============ -->
   <details>
-    <summary>혼자 움직임 (표정/행동)</summary>
+    <summary>혼자 움직임 (표정)</summary>
     <div class="body">
-      <label><input type="checkbox" id="idleFace"> 표정 — 혼자 화면 움직이기</label>
-      <p class="note" style="margin-top:0">모니터만 움직입니다: 표정 바뀜, 눈 두리번거림, 눈 숨쉬기. 모터 소리 없음.</p>
-      <label><input type="checkbox" id="idleMotion"> 행동 — 혼자 고개(모터) 움직이기</label>
-      <p class="note" style="margin-top:0">모터가 움직입니다: 고개 제스처(끄덕임 등), 눈이 보는 쪽으로 고개 돌리기.
-        끄면 혼자 있을 때 고개는 정면에 가만히 있고, 말하거나 반응할 때만 움직입니다.</p>
-
+      <label><input type="checkbox" id="idleFace"> 아무 일 없어도 표정 바꾸기</label>
+      <p class="note" style="margin-top:0">화면만 움직입니다(모터 소리 없음): 가끔 표정이 바뀌고, 아래 옵션대로 눈이 움직입니다.</p>
       <div class="inline-range" style="margin-top:0.6em">
         <span style="min-width:5em">활발함</span>
         <input type="range" id="idleEnergy" min="1" max="10" step="1">
         <span id="idleEnergyVal" class="big">--</span>
       </div>
-
-      <label>동작 간격 (초)</label>
+      <label>표정 바뀌는 간격 (초)</label>
       <div class="row">
         최소 <input type="number" id="idleMin" min="1" max="600">
         최대 <input type="number" id="idleMax" min="1" max="600">
       </div>
-
-      <label>말 끝난 뒤 조용히 있을 시간 (초)</label>
-      <div class="row"><input type="number" id="idleQuiet" min="0" max="60" style="width:6em"></div>
-
       <label style="margin-top:0.8em">표정별 등장 확률 (가중치)</label>
       <div class="grid2">
         <div class="row">중립 <input type="number" id="w0" min="0" max="99"></div>
@@ -179,21 +184,44 @@
         <div class="row">슬픔 <input type="number" id="w4" min="0" max="99"></div>
         <div class="row">화남 <input type="number" id="w5" min="0" max="99"></div>
       </div>
-
-      <label style="margin-top:0.8em">표정 옵션 (모니터)</label>
+      <label style="margin-top:0.8em">눈</label>
       <label style="font-weight:normal"><input type="checkbox" id="idleGaze"> 시선 두리번거림</label>
       <label style="font-weight:normal"><input type="checkbox" id="idleBreath"> 눈 숨쉬기·미세 움직임</label>
-      <label style="font-weight:normal"><input type="checkbox" id="idleBlink"> 눈 깜빡임 (위 "표정"을 꺼도 계속)</label>
+      <label style="font-weight:normal"><input type="checkbox" id="idleBlink"> 눈 깜빡임 (위 스위치를 꺼도 계속)</label>
       <div class="row">깜빡임 간격(초) 최소 <input type="number" id="blinkMin" min="1" max="60">
         최대 <input type="number" id="blinkMax" min="1" max="60"></div>
-
-      <label style="margin-top:0.8em">행동 옵션 (모터)</label>
-      <label style="font-weight:normal"><input type="checkbox" id="idleGesture"> 표정에 맞춰 고개 제스처</label>
-      <label style="font-weight:normal"><input type="checkbox" id="idleTorque"> 고개가 멈춰 있으면 서보 힘 빼기 (웅 소리 줄임, SCS 서보만)</label>
-
-      <button type="button" id="idleSaveBtn">움직임 저장</button>
+      <label style="margin-top:0.8em">공통</label>
+      <div class="row">말 끝난 뒤 조용히 있을 시간 <input type="number" id="idleQuiet" min="0" max="60" style="width:5em"> 초 (표정·행동 모두)</div>
+      <button type="button" id="idleSaveBtn">표정 저장</button>
       <div id="idleStatus" class="status"></div>
-      <p class="note">멘트처럼 즉시 적용됩니다 (재부팅 불필요).</p>
+    </div>
+  </details>
+
+  <!-- ============ 혼자 움직임 (행동) ============ -->
+  <details>
+    <summary>혼자 움직임 (행동)</summary>
+    <div class="body">
+      <p class="note" style="margin-top:0">고개(모터) 관련 기능입니다. 아래 항목은 서로 독립이라 각각 켜고 끌 수 있습니다.
+        화면 터치와 반응(쓰다듬기 등)은 이 설정과 상관없이 고개를 움직입니다.</p>
+
+      <label><input type="checkbox" id="idleMotion"> 아무 일 없을 때 움직이기</label>
+      <p class="note" style="margin-top:0">고개가 스스로 가끔 둘러봅니다(눈 움직임과는 별개). 끄면 아무 일 없을 때 고개는 정면에 가만히 있습니다.</p>
+      <div class="inline-range">
+        <span style="min-width:5em">활발함</span>
+        <input type="range" id="motionEnergy" min="1" max="10" step="1">
+        <span id="motionEnergyVal" class="big">--</span>
+      </div>
+      <div class="row">둘러보는 간격(초) 최소 <input type="number" id="motionMin" min="1" max="600">
+        최대 <input type="number" id="motionMax" min="1" max="600"></div>
+
+      <label style="margin-top:0.8em"><input type="checkbox" id="idleSpeakMotion"> 말할 때 고개 같이 움직이기</label>
+      <p class="note" style="margin-top:0">말하는 동안 눈을 따라가며 가끔 끄덕이거나 고개를 살짝 돌립니다. 끄면 말하는 동안 고개는 가만히 있습니다.</p>
+
+      <label style="margin-top:0.8em"><input type="checkbox" id="idleTorque"> 고개가 멈춰 있으면 서보 힘 빼기</label>
+      <p class="note" style="margin-top:0">웅 소리를 줄이고 손으로 고개를 돌릴 수 있게 합니다(SCS 서보만).</p>
+
+      <button type="button" id="motionSaveBtn">행동 저장</button>
+      <div id="motionStatus" class="status"></div>
     </div>
   </details>
 
@@ -258,7 +286,7 @@
 
   <!-- ============ 터치 반응 ============ -->
   <details>
-    <summary>화면 터치 반응 (시선 따라가기)</summary>
+    <summary>화면 터치 반응 (누른 쪽으로 고개 돌리기)</summary>
     <div class="body">
       <label style="font-weight:normal"><input type="checkbox" id="screenTouchLook"> 화면을 누른 쪽을 바라보기</label>
       <button type="button" id="screenTouchSaveBtn">화면 터치 설정 저장</button>
@@ -286,27 +314,6 @@
     </div>
   </details>
 
-  <!-- ============ 밤 모드 ============ -->
-  <details>
-    <summary>밤 모드 (잘 자 인사 · 화면 어둡게)</summary>
-    <div class="body">
-      <label><input type="checkbox" id="nightEnabled"> 밤 모드 켜기</label>
-      <label>밤 시간대 (시작 ~ 끝, 24시간)</label>
-      <div class="row">
-        <input type="number" id="nightStart" min="0" max="23"> 시 ~
-        <input type="number" id="nightEnd" min="0" max="23"> 시
-      </div>
-      <label>화면 밝기 (0~255)</label>
-      <div class="row">낮 <input type="number" id="nightDayB" min="1" max="255">
-        밤 <input type="number" id="nightNightB" min="0" max="255"></div>
-      <label style="font-weight:normal; margin-top:0.6em"><input type="checkbox" id="nightSleepy"> 밤엔 졸린 표정으로</label>
-      <label style="font-weight:normal"><input type="checkbox" id="nightGreet"> 밤 시작할 때 "잘 자" 인사</label>
-      <label for="nightGreetPrompt">취침 인사 멘트</label>
-      <textarea id="nightGreetPrompt" style="height:3.5em"></textarea>
-      <button type="button" id="nightSaveBtn">밤 모드 저장</button>
-      <div id="nightStatus" class="status"></div>
-    </div>
-  </details>
 
   <!-- ============ 눈 색 (감정별 그라데이션) ============ -->
   <details>

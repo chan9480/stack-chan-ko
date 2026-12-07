@@ -6,7 +6,7 @@
 
 - **베이스 펌웨어**: [ronron-gh/AI_StackChan_Ex](https://github.com/ronron-gh/AI_StackChan_Ex) (MIT, Copyright 2024 motoh)
 - **포크 기준 커밋**: `74da93e` ("Add ESP-NOW remote mod Codex log", 2026-05-25, 업스트림 버전 0.21.0)
-- **이 포크 버전**: 0.1.0 (업스트림 번호와 별개)
+- **이 포크 버전**: 0.1.1 (업스트림 번호와 별개)
 - 베이스를 평탄화(flatten)해 가져온 뒤 한국어/가족용 기능을 추가했습니다.
 
 상위 개념 프로젝트: [meganetaaan/stack-chan](https://github.com/meganetaaan/stack-chan).
@@ -20,13 +20,13 @@
 - StackChan 몸체 센서: 머리 터치(쓰다듬기·두 번 톡톡으로 대화 시작/끝, 자동 재보정), IMU(흔들림·넘어짐), 배터리 반응
 - 대화 정책: 사용자가 시작한 대화에서만 대답 뒤 계속 듣기
 - 외부 데이터 도구(날씨·미세먼지·NEIS 급식·Nexusive 할일/일정)
-- 머리 모션 레코더(웹 조이스틱 녹화/재생) + 효과음 연동, 예약 메시지·알람, 밤 모드
+- 머리 모션 레코더(웹 조이스틱 녹화/재생) + 효과음 연동, 예약 메시지·알람
 - 통합 한국어 웹 설정 페이지(`settings.html`)
 - CoreS3 SD+LCD 공유 SPI 버스 충돌 수정, 효과음 노이즈 수정 등
 - 업스트림 이후 변경 중 반영: #48 USB 시리얼 로그 정지 수정(`Serial.setTxTimeoutMs(0)`)
 
 제거한 업스트림 기능(이 포크의 CoreS3 실시간 빌드 기준): SimpleVox 호출어(`-DENABLE_WAKEWORD` 해제).
-이 포크에서 넣었다가 뺀 기능: 근접 반응(센서 접근 코드만 유지), 먼저 말 걸기, 실시간 호출어.
+이 포크에서 넣었다가 뺀 기능: 근접 반응(센서 접근 코드만 유지), 먼저 말 걸기, 실시간 호출어, 밤 모드("잘 자" 잠자기 포함).
 
 상세 구현 기록은 `firmware/doc/codex/` 에 있습니다(시간순 이력 — [안내](firmware/doc/codex/README.md)).
 

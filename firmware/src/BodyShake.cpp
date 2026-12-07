@@ -1,4 +1,5 @@
 #include "BodyShake.h"
+#include "face/RoboEyesView.h"
 #include <math.h>
 #include <vector>
 #include <freertos/FreeRTOS.h>
@@ -189,7 +190,7 @@ static bool shake_fire() {
 
     Serial.println("[shake] reaction fired");
     reaction_expression(Expression::Doubt);   // "어?" surprised look, back to Neutral after
-    gesture_play(Expression::Doubt);
+    roboeyes_view_decorate(ROBOEYES_DECO_DIZZY, 2500);
     g_shakeSfxAt = now + 350;   // sound after the face has changed (MP3 playback pauses drawing)
     idle_motion_hold(2500);
     return true;
@@ -230,6 +231,8 @@ static void fall_react(int state) {
     unlock();
 
     reaction_expression(state == FALL_FALLEN ? Expression::Sad : Expression::Happy, 4000);
+    roboeyes_view_decorate(state == FALL_FALLEN ? ROBOEYES_DECO_SWEAT : ROBOEYES_DECO_BLUSH,
+                           state == FALL_FALLEN ? 4000 : 2000);
     Serial.printf("[fall] state -> %s\n", state == FALL_FALLEN ? "fallen" : "upright");
 
     uint32_t now = millis();

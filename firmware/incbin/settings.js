@@ -160,47 +160,76 @@
       .catch(e => setStatus($('volStatus'), '실패: ' + e, false));
   });
 
-  // ---------- 움직임 (Idle) ----------
+  // ---------- 화면 밝기 ----------
+  function loadBrightness() {
+    fetch('/brightness_get').then(r => r.json()).then(d => {
+      $('briSlider').value = d.percent; $('briReadout').textContent = d.percent + '%';
+    }).catch(() => {});
+  }
+  $('briSlider').addEventListener('input', () => $('briReadout').textContent = $('briSlider').value + '%');
+  $('briSaveBtn').addEventListener('click', () => {
+    setStatus($('briStatus'), '저장 중...', true);
+    postJson('/brightness_set', { percent: parseInt($('briSlider').value, 10) })
+      .then(o => setStatus($('briStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
+      .catch(e => setStatus($('briStatus'), '실패: ' + e, false));
+  });
+  loadBrightness();
+
+  // ---------- 혼자 움직임 (표정 / 행동) + 페르소나 "표현" — 같은 /idle_get·/idle_set, 섹션별로 부분 저장 ----------
   function loadIdle() {
     fetch('/idle_get').then(r => r.json()).then(d => {
       $('idleFace').checked = d.faceEnabled !== undefined ? !!d.faceEnabled : !!d.enabled;
       $('idleMotion').checked = d.motionEnabled !== undefined ? !!d.motionEnabled : !!d.enabled;
       $('idleEnergy').value = d.energy; $('idleEnergyVal').textContent = d.energy;
       $('idleMin').value = d.minIntervalSec; $('idleMax').value = d.maxIntervalSec;
+      $('motionEnergy').value = d.motionEnergy; $('motionEnergyVal').textContent = d.motionEnergy;
+      $('motionMin').value = d.motionMinIntervalSec; $('motionMax').value = d.motionMaxIntervalSec;
       $('idleQuiet').value = d.quietAfterSec;
       const w = d.exprWeights || [];
       for (let i = 0; i < 6; i++) $('w' + i).value = (w[i] | 0);
-      $('idleGesture').checked = !!d.gestureEnabled;
+      $('personaGesture').checked = !!d.gestureEnabled;
       $('idleGaze').checked = !!d.gazeWander;
       $('idleBlink').checked = !!d.blinkEnabled;
       $('idleBreath').checked = d.breath !== false;
       $('idleTorque').checked = d.torqueRelease !== false;
+      $('personaLed').checked = d.ledStatus !== false;
+      $('idleSpeakMotion').checked = d.speakMotion !== false;
       $('blinkMin').value = d.blinkMinSec; $('blinkMax').value = d.blinkMaxSec;
     }).catch(e => setStatus($('idleStatus'), '로드 실패: ' + e, false));
   }
   $('idleEnergy').addEventListener('input', () => $('idleEnergyVal').textContent = $('idleEnergy').value);
-  $('idleSaveBtn').addEventListener('click', () => {
-    const obj = {
-      faceEnabled: $('idleFace').checked,
-      motionEnabled: $('idleMotion').checked,
-      energy: parseInt($('idleEnergy').value, 10),
-      minIntervalSec: parseInt($('idleMin').value, 10),
-      maxIntervalSec: parseInt($('idleMax').value, 10),
-      quietAfterSec: parseInt($('idleQuiet').value, 10),
-      exprWeights: [0,1,2,3,4,5].map(i => parseInt($('w' + i).value, 10) || 0),
-      gestureEnabled: $('idleGesture').checked,
-      gazeWander: $('idleGaze').checked,
-      blinkEnabled: $('idleBlink').checked,
-      breath: $('idleBreath').checked,
-      torqueRelease: $('idleTorque').checked,
-      blinkMinSec: parseInt($('blinkMin').value, 10),
-      blinkMaxSec: parseInt($('blinkMax').value, 10),
-    };
-    setStatus($('idleStatus'), '저장 중...', true);
+  $('motionEnergy').addEventListener('input', () => $('motionEnergyVal').textContent = $('motionEnergy').value);
+  function saveIdlePart(obj, statusEl) {
+    setStatus(statusEl, '저장 중...', true);
     postJson('/idle_set', obj)
-      .then(o => setStatus($('idleStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
-      .catch(e => setStatus($('idleStatus'), '실패: ' + e, false));
-  });
+      .then(o => setStatus(statusEl, (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
+      .catch(e => setStatus(statusEl, '실패: ' + e, false));
+  }
+  $('idleSaveBtn').addEventListener('click', () => saveIdlePart({
+    faceEnabled: $('idleFace').checked,
+    energy: parseInt($('idleEnergy').value, 10),
+    minIntervalSec: parseInt($('idleMin').value, 10),
+    maxIntervalSec: parseInt($('idleMax').value, 10),
+    quietAfterSec: parseInt($('idleQuiet').value, 10),
+    exprWeights: [0,1,2,3,4,5].map(i => parseInt($('w' + i).value, 10) || 0),
+    gazeWander: $('idleGaze').checked,
+    blinkEnabled: $('idleBlink').checked,
+    breath: $('idleBreath').checked,
+    blinkMinSec: parseInt($('blinkMin').value, 10),
+    blinkMaxSec: parseInt($('blinkMax').value, 10),
+  }, $('idleStatus')));
+  $('motionSaveBtn').addEventListener('click', () => saveIdlePart({
+    motionEnabled: $('idleMotion').checked,
+    motionEnergy: parseInt($('motionEnergy').value, 10),
+    motionMinIntervalSec: parseInt($('motionMin').value, 10),
+    motionMaxIntervalSec: parseInt($('motionMax').value, 10),
+    speakMotion: $('idleSpeakMotion').checked,
+    torqueRelease: $('idleTorque').checked,
+  }, $('motionStatus')));
+  $('personaExprSaveBtn').addEventListener('click', () => saveIdlePart({
+    gestureEnabled: $('personaGesture').checked,
+    ledStatus: $('personaLed').checked,
+  }, $('personaExprStatus')));
 
 
   // ---------- WiFi ----------
@@ -342,33 +371,6 @@
       .catch(e => setStatus($('battStatus'), '실패: ' + e, false));
   });
 
-  // ---------- 밤 모드 ----------
-  function loadNight() {
-    fetch('/night_get').then(r => r.json()).then(d => {
-      $('nightEnabled').checked = !!d.enabled;
-      $('nightStart').value = d.startHour; $('nightEnd').value = d.endHour;
-      $('nightDayB').value = d.dayBrightness; $('nightNightB').value = d.nightBrightness;
-      $('nightSleepy').checked = !!d.sleepyBias;
-      $('nightGreet').checked = !!d.greetEnabled;
-      $('nightGreetPrompt').value = d.greetPrompt || '';
-    }).catch(e => setStatus($('nightStatus'), '로드 실패: ' + e, false));
-  }
-  $('nightSaveBtn').addEventListener('click', () => {
-    const obj = {
-      enabled: $('nightEnabled').checked,
-      startHour: parseInt($('nightStart').value, 10),
-      endHour: parseInt($('nightEnd').value, 10),
-      dayBrightness: parseInt($('nightDayB').value, 10),
-      nightBrightness: parseInt($('nightNightB').value, 10),
-      sleepyBias: $('nightSleepy').checked,
-      greetEnabled: $('nightGreet').checked,
-      greetPrompt: $('nightGreetPrompt').value,
-    };
-    setStatus($('nightStatus'), '저장 중...', true);
-    postJson('/night_set', obj)
-      .then(o => setStatus($('nightStatus'), (o.ok ? '저장됨' : '실패: ' + o.t), o.ok))
-      .catch(e => setStatus($('nightStatus'), '실패: ' + e, false));
-  });
 
   // ---------- 눈 색 (감정별 그라데이션) ----------
   const EYE_EMOTIONS = [['neutral', '중립'], ['happy', '기쁨'], ['sleepy', '졸림'], ['doubt', '갸웃'], ['sad', '슬픔'], ['angry', '화남']];
@@ -407,7 +409,7 @@
   // ---------- 효과음 (SFX) ----------
   const SFX_EVENTS = [['', '(없음·음성전용)'], ['pet', '쓰담'], ['shake', '흔들림'], ['boot', '부팅'], ['alarm', '알람'],
     ['happy', '기쁨'], ['sad', '슬픔'], ['angry', '화남'], ['doubt', '의심'], ['sleepy', '졸림'], ['neutral', '중립'],
-    ['sleep', '취침'], ['wake', '기상'], ['charge', '충전'], ['low', '배터리부족']];
+    ['charge', '충전'], ['low', '배터리부족']];
   let g_motionNames = [];   // /motions_get 에서 채움(사운드에 연동할 모션 선택지)
   let g_sfxFiles = [];      // SD /sfx 폴더의 mp3 목록(파일 드롭다운용, /sfx_get 의 files)
   function motionOpts(sel) {
@@ -642,7 +644,6 @@
   loadShake();
   loadScreenTouch();
   loadBatt();
-  loadNight();
   loadEyeColor();
   loadWifi();
 
@@ -659,7 +660,7 @@
         ['가동 시간', fmtDur(d.uptimeSec)],
         ['마지막 재부팅 원인', d.resetReason],
         ['음성 provider', d.provider || '-'],
-        ['모드', esc(d.mode || '-') + (d.nightSleeping ? ' (밤 모드: 자는 중)' : '')],
+        ['모드', esc(d.mode || '-')],
         ['세션', d.sessionReady ? '연결됨' : '연결 안 됨'],
         ['상태', d.speaking ? '말하는 중' : (d.listening ? '듣는 중' : '대기')],
         ['연결/끊김', (d.connects | 0) + ' / ' + (d.disconnects | 0)],
@@ -668,7 +669,7 @@
         ['장기 기억', d.memoryEnabled ? '켜짐' : '꺼짐'],
         ['머리 센서', d.headSensor && d.headSensor.detected ? ('감지됨 (L' + d.headSensor.left + ' M' + d.headSensor.middle + ' R' + d.headSensor.right + ', 쓰담 ' + d.headSensor.strokes + '회)') : '없음'],
         ['서보', d.servoType === undefined ? '-' : ((['PWM', 'SCS', 'DYN_XL330', 'RT_DYN_XL330', 'M5_SCS'][d.servoType] || d.servoType) +
-          ((d.servoType === 1 || d.servoType === 4) ? (d.torqueReleased ? ' (멈춤 · 토크 해제됨)' : ' (토크 유지)') : ' (토크 해제 미지원)'))],
+          ((d.servoType === 1 || d.servoType === 4) ? (d.torqueReleased ? ' (멈춤 · 토크 해제됨)' : ' (토크 유지)') + (d.servoBlocked ? ', 걸림 ' + d.servoBlocked + '회' : '') : ' (토크 해제 미지원)'))],
         ['WiFi 신호', d.wifiRssi + ' dBm'],
         ['내부 메모리', Math.round(d.heapInternal / 1024) + ' KB (최저 ' + Math.round(d.heapInternalMin / 1024) + ' KB)'],
       ];

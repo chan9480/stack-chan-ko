@@ -26,8 +26,6 @@ private:
     void alarmEventHandler();
 
     // 취침 모드 듣기 중지: 자는 동안 마이크 녹음을 멈춰 주변 소리에 반응 안 하게.
-    bool sleepHandled    = false;   // 현재 취침 구간을 이미 처리(녹음 정지)했는지
-    void nightListenGuard();        // idle 에서 매 틱 호출: 취침 전이 감지 → 녹음 stop/복구
 
 public:
     RealtimeAiMod(bool _isOffline);

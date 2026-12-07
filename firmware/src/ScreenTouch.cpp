@@ -6,6 +6,8 @@
 #include "ScreenTouch.h"
 #include "IdleMotion.h"
 #include "CameraVision.h"
+#include "face/RoboEyesView.h"
+#include "logic/TouchLook.h"
 
 using namespace m5avatar;
 extern Avatar avatar;
@@ -22,6 +24,19 @@ static const int TAP_MAX_DRAG_PX = 40;
 static bool g_releaseWasDrag = false;
 
 bool screen_touch_release_was_drag() { return g_releaseWasDrag; }
+
+// Latest tap for the servo task (another task): position + screen size.
+static portMUX_TYPE g_lookMux = portMUX_INITIALIZER_UNLOCKED;
+static bool g_lookPending = false;
+static int  g_lookX = 0, g_lookY = 0, g_lookW = 0, g_lookH = 0;
+
+bool screen_touch_take_look(int& x, int& y, int& w, int& h) {
+    bool got = false;
+    portENTER_CRITICAL(&g_lookMux);
+    if (g_lookPending) { x = g_lookX; y = g_lookY; w = g_lookW; h = g_lookH; g_lookPending = false; got = true; }
+    portEXIT_CRITICAL(&g_lookMux);
+    return got;
+}
 
 static void load_from_spiffs() {
     if (!SPIFFS.exists(SCREEN_TOUCH_SPIFFS_PATH)) {
@@ -72,17 +87,21 @@ void screen_touch_tick() {
     int H = M5.Display.height();
     if (W <= 0 || H <= 0) return;
 
-    if (t.wasPressed()) dragAccum = 0;
+    if (t.wasPressed()) {
+        dragAccum = 0;
+        if (g_lookEnabled) {
+            // Each tap turns the head toward the touched side, relative to its
+            // current angle (servo task, logic/TouchLook.h), and the eyes look
+            // the same way for TOUCH_LOOK_MS.
+            portENTER_CRITICAL(&g_lookMux);
+            g_lookX = t.x; g_lookY = t.y; g_lookW = W; g_lookH = H; g_lookPending = true;
+            portEXIT_CRITICAL(&g_lookMux);
+            roboeyes_view_look(logic::touch_axis(t.x, W), logic::touch_axis(t.y, H), SCREEN_TOUCH_LOOK_MS);
+            idle_motion_hold(SCREEN_TOUCH_LOOK_MS);
+        }
+    }
 
     if (t.isPressed()) {
-        if (g_lookEnabled) {
-            float h = ((float)t.x / (W * 0.5f)) - 1.0f;   // -1 (left) .. 1 (right)
-            float v = ((float)t.y / (H * 0.5f)) - 1.0f;   // -1 (top)  .. 1 (bottom)
-            if (h < -1) h = -1; if (h > 1) h = 1;
-            if (v < -1) v = -1; if (v > 1) v = 1;
-            avatar.setGaze(v, h);
-            idle_motion_hold(1000);     // don't let idle yank the gaze away mid-touch
-        }
         dragAccum += abs(t.deltaX()) + abs(t.deltaY());   // tells drags from taps
     }
 

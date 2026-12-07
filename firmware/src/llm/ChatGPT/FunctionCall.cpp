@@ -1,6 +1,5 @@
 #include "FunctionCall.h"
 #include "Sfx.h"
-#include "NightMode.h"
 #include "DiagLog.h"   // play_sound 진단 (FTP /diag.log)
 #include <Avatar.h>
 #include "Robot.h"
@@ -21,6 +20,9 @@
 #include "MCPClient.h"
 #include "llm/LLMBase.h"
 #include "Gesture.h"
+#include "Volume.h"
+#include "Brightness.h"
+#include "logic/DeviceLevels.h"
 using namespace m5avatar;
 
 
@@ -190,14 +192,31 @@ const String json_Functions =
     "}"
   "},"
   "{"
-    "\"name\": \"set_sleep_mode\","
-    "\"description\": \"사용자가 '잘자', '굿나잇', '이제 잘게' 처럼 자러 간다고 하면 sleep=true로 호출해 취침 모드(화면 어둡게+졸린 분위기)에 들어간다. '일어나', '굿모닝', '깨어나'처럼 깨우면 sleep=false로 호출해 평소 모드로 돌아온다. 호출 후엔 짧게 한국어로 다정하게 반응한다(예: '잘 자, 좋은 꿈 꿔').\","
+    "\"name\": \"get_volume\","
+    "\"description\": \"스피커 볼륨을 0~100(%)으로 가져온다. '소리 좀 줄여/키워'처럼 상대적으로 바꿔 달라고 하면 먼저 이걸로 현재 값을 확인한다.\","
+    "\"parameters\": { \"type\":\"object\", \"properties\": {} }"
+  "},"
+  "{"
+    "\"name\": \"set_volume\","
+    "\"description\": \"스피커 볼륨을 0~100(%)으로 정한다. '조금' 바꿀 때는 현재 값에서 10~20 정도, '많이'는 30 정도 바꾼다.\","
     "\"parameters\": {"
       "\"type\":\"object\","
-      "\"properties\": {"
-        "\"sleep\":{ \"type\": \"boolean\", \"description\": \"true=취침 모드 진입, false=기상\" }"
-      "},"
-      "\"required\": [\"sleep\"]"
+      "\"properties\": { \"level\":{ \"type\": \"integer\", \"description\": \"0~100 (%)\" } },"
+      "\"required\": [\"level\"]"
+    "}"
+  "},"
+  "{"
+    "\"name\": \"get_brightness\","
+    "\"description\": \"화면 밝기를 0~100(%)으로 가져온다. '화면 좀 어둡게/밝게'처럼 상대적으로 바꿔 달라고 하면 먼저 이걸로 현재 값을 확인한다.\","
+    "\"parameters\": { \"type\":\"object\", \"properties\": {} }"
+  "},"
+  "{"
+    "\"name\": \"set_brightness\","
+    "\"description\": \"화면 밝기를 0~100(%)으로 정한다. 0이어도 눈은 보일 만큼 남는다. '조금' 바꿀 때는 현재 값에서 10~20 정도 바꾼다.\","
+    "\"parameters\": {"
+      "\"type\":\"object\","
+      "\"properties\": { \"level\":{ \"type\": \"integer\", \"description\": \"0~100 (%)\" } },"
+      "\"required\": [\"level\"]"
     "}"
   "},"
   // === end custom ===
@@ -394,16 +413,27 @@ String FunctionCall::exec_calledFunc(const char* name, const char* args){
     else if(strcmp(name, "get_schedules") == 0){
       response = get_schedules();
     }
+    else if(strcmp(name, "get_volume") == 0){
+      response = String("{\"volume_percent\":") + logic::volume_to_percent(volume_get()) + "}";
+    }
+    else if(strcmp(name, "set_volume") == 0){
+      int p = logic::clamp_int(argsDoc["level"] | -1, -1, 100);
+      if (p < 0) response = "{\"error\":\"level 0~100 이 필요해요.\"}";
+      else { volume_set(logic::percent_to_volume(p)); response = String("{\"volume_percent\":") + p + "}"; }
+    }
+    else if(strcmp(name, "get_brightness") == 0){
+      response = String("{\"brightness_percent\":") + logic::brightness_to_percent(brightness_get()) + "}";
+    }
+    else if(strcmp(name, "set_brightness") == 0){
+      int p = logic::clamp_int(argsDoc["level"] | -1, -1, 100);
+      if (p < 0) response = "{\"error\":\"level 0~100 이 필요해요.\"}";
+      else { brightness_request(logic::percent_to_brightness(p)); response = String("{\"brightness_percent\":") + p + "}"; }
+    }
     else if(strcmp(name, "play_sound") == 0){
       const char* sname = argsDoc["name"];
       bool ok = (sname && sname[0]) ? sfx_request_name(sname) : false;   // 큐 적재 → 발화 끝난 뒤 sfx_pump 가 재생
       diag_log("[sfx] play_sound tool called name='%s' matched=%d", sname ? sname : "", (int)ok);
       response = ok ? "{\"result\":\"재생할게요.\"}" : "{\"result\":\"그 이름의 사운드를 찾지 못했어요. 등록된 효과음이 없거나 이름이 달라요.\"}";
-    }
-    else if(strcmp(name, "set_sleep_mode") == 0){
-      bool sleep = argsDoc["sleep"] | true;
-      night_mode_force_sleep(sleep);
-      response = sleep ? "{\"result\":\"취침 모드로 전환했어요.\"}" : "{\"result\":\"평소 모드로 돌아왔어요.\"}";
     }
     // === end custom ===
 #if defined(USE_EXTENSION_FUNCTIONS)
@@ -478,7 +508,6 @@ String FunctionCall::set_avatar_expression(const char* expression){
 
   // Lasts through the reply, then returns to Neutral (see reaction_expression).
   reaction_expression(avatarExpression, 2500);
-  gesture_play(avatarExpression);
   return "Avatar expression set to " + expressionName + ".";
 }
 #endif

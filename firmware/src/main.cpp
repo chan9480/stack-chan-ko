@@ -19,8 +19,12 @@
 #include "HeadSensor.h"
 #include "BodyShake.h"
 #include "BatteryReaction.h"
-#include "NightMode.h"
 #include "Proximity.h"
+#include "StatusLed.h"
+#include "Brightness.h"
+#include "logic/SpeakMotion.h"
+#include "logic/TouchLook.h"
+#include "logic/IdleHead.h"
 #include "WifiConfig.h"
 #include "face/RoboEyesView.h"   // 감정별 눈 색 설정 로드
 #include "Persona.h"
@@ -150,6 +154,11 @@ void servo(void *args)
   // 시선 추종을 200ms 주기로 자주 확인해 눈 이동과 거의 동시에 머리가 따라가게 한다.
   // 단 목표 각도가 바뀌었을 때만 moveTo 를 호출해 매 틱 미세 진동/소음을 막는다.
   int prevTgtX = 999, prevTgtY = 999;   // 마지막으로 명령한 목표 각도(초기값=강제 첫 이동)
+  logic::SpeakMotion speakMotion;       // 말하는 동안 작은 끄덕임/고개 이동
+  logic::IdleHead idleHead;             // 아무 일 없을 때 고개가 스스로 둘러봄
+  int curX = 0, curY = 0;               // 마지막으로 보낸 목표(홈 기준 오프셋) = 지금 고개 방향
+  int lookX = 0, lookY = 0;             // 화면 터치로 정한 방향
+  uint32_t lookUntil = 0;
   for (;;)
   {
 #ifdef USE_SERVO
@@ -175,32 +184,53 @@ void servo(void *args)
       continue;
     }
 
-    // 목표 각도 계산: 발화 중/idle 모두 시선을 따라가되, idle 중 수면이거나 시선이
-    // 거의 중앙이면 정면(0,0). (발화 중엔 항상 시선 추종.)
-    int tgtX, tgtY;
-    if(!servo_home)
-    {
+    // 화면 터치: 지금 고개 방향을 기준으로 누른 쪽으로 돌린다(몇 초 유지, "행동"과 무관).
+    { int tx, ty, tw, th;
+      if (screen_touch_take_look(tx, ty, tw, th)) {
+        bool looking = (int32_t)(millis() - lookUntil) < 0;
+        logic::touch_look_target(looking ? lookX : curX, looking ? lookY : curY, tx, ty, tw, th, lookX, lookY);
+        lookUntil = millis() + SCREEN_TOUCH_LOOK_MS;
+      } }
+    bool touchLooking = (int32_t)(millis() - lookUntil) < 0;
+
+    // 목표 각도(홈 기준 오프셋). 우선순위:
+    //  화면 터치 > 말하는 중 > 반응 중(눈을 따라감) > 아무 일 없을 때.
+    // 모터 기능은 서로 독립: "아무 일 없을 때 움직이기"(행동), "말할 때 고개 같이
+    // 움직이기"(speakMotion), 표정 제스처(페르소나), 서보 힘 빼기.
+    bool talking = robot && robot->llm && robot->llm->isSpeaking();
+    bool idleHeadOn = idle_motion_motion_enabled() && !talking && !idle_motion_held() && !touchLooking;
+    logic::idle_head_update(idleHead, idleHeadOn, millis(), idle_motion_head_gap_ms(),
+                            [](uint32_t n) { return (uint32_t)random((long)n); });
+    logic::speak_motion_update(speakMotion, talking && idle_motion_speak_motion(), millis(),
+                               [](uint32_t n) { return (uint32_t)random((long)n); });
+    auto gazeTarget = [&](int& x, int& y) {
       avatar->getGaze(&gazeY, &gazeX);
-      tgtX = (int)(15.0 * gazeX);
-      tgtY = (int)(10.0 * gazeY);
-    }
-    else if(night_mode_is_sleeping())
+      if(fabs(gazeX) < 0.15 && fabs(gazeY) < 0.15) { x = 0; y = 0; }   // 시선 중앙 → 정면
+      else { x = (int)(15.0 * gazeX); y = (int)(10.0 * gazeY); }
+    };
+    int tgtX, tgtY;
+    if(touchLooking)
     {
-      tgtX = 0; tgtY = 0;
+      tgtX = lookX; tgtY = lookY;
     }
-    else if(!idle_motion_motion_enabled() && !idle_motion_held() &&
-            !(robot && robot->llm && robot->llm->isSpeaking()))
+    else if(talking)
     {
-      // "행동" (motor idle motion) off: keep the head still (front) while idle,
-      // even if the eyes wander on screen ("표정"). A screen
-      // touch or a reaction (idle_motion_hold) and speech still move it.
-      tgtX = 0; tgtY = 0;
+      // 말하는 중: "말할 때 고개 같이 움직이기"가 켜져 있으면 눈을 따라가며 끄덕임,
+      // 꺼져 있으면 지금 자리에 가만히.
+      if (idle_motion_speak_motion()) { gazeTarget(tgtX, tgtY); tgtX += speakMotion.x; tgtY += speakMotion.y; }
+      else { tgtX = curX; tgtY = curY; }
+    }
+    else if(idle_motion_held())
+    {
+      gazeTarget(tgtX, tgtY);            // 반응(쓰담·흔들림 등) 중: 눈이 보는 쪽
+    }
+    else if(idleHeadOn)
+    {
+      tgtX = idleHead.x; tgtY = idleHead.y;   // 아무 일 없을 때: 고개가 스스로 둘러봄
     }
     else
     {
-      avatar->getGaze(&gazeY, &gazeX);
-      if(fabs(gazeX) < 0.15 && fabs(gazeY) < 0.15) { tgtX = 0; tgtY = 0; }   // 시선 중앙 → 정면
-      else { tgtX = (int)(15.0 * gazeX); tgtY = (int)(10.0 * gazeY); }
+      tgtX = 0; tgtY = 0;                // 아무 일 없을 때 움직이기 꺼짐: 정면에 가만히
     }
 
     // 목표가 바뀐 경우에만 이동(떨림/소음 방지). 이징 200ms 로 부드럽게.
@@ -209,12 +239,14 @@ void servo(void *args)
       if(tgtX == 0 && tgtY == 0) robot->servo->moveToOrigin();
       else                       robot->servo->moveTo(tgtX, tgtY, 200);
       prevTgtX = tgtX; prevTgtY = tgtY;
+      curX = tgtX; curY = tgtY;
       g_servoSelfMoveUntil = millis() + 1200;   // move + settle
     }
 
     // Head still for 300 ms and no gesture running → release torque (SCS only).
+    // Not while talking: the speaking nods would toggle torque every cycle.
     robot->servo->releaseTorqueIfIdle(300, idle_motion_torque_release() &&
-                                           millis() >= gesture_suppress_until);
+                                           millis() >= gesture_suppress_until && !talking);
 #endif
     delay(200);
   }
@@ -331,7 +363,12 @@ ModBase* init_mod(void)
 // beep harsh). Rising = "start / OK", falling = "stop listening".
 static void play_chime(const uint16_t* freq, const uint16_t* ms, int n)
 {
-  enterMutexAudio();
+  // Never block the loop task: while Stack-chan talks the WebSocket task holds
+  // mutexAudio for the whole reply. Skip the chime if audio is busy.
+  if (xSemaphoreTake(mutexAudio, pdMS_TO_TICKS(500)) != pdTRUE) {
+    Serial.println("[tone] audio busy - chime skipped");
+    return;
+  }
   M5.Mic.end();
   M5.Speaker.begin();
   delay(300);     // AtomS3Rはこのdelayがないと鳴らないときがある
@@ -743,15 +780,18 @@ void setup()
   // Proximity sensor (CoreS3 built-in LTR-553): access only, no reaction/UI.
   proximity_init();
 
+  // Screen brightness: saved value (default 180), changeable by web or voice.
+  brightness_init();
+
+  status_led_init();   // body LED ring (M5_SCS IO expander) — conversation state
+
   // Lifelike extras:
   //  - "pet me" reaction via the IMU (pick up / stroke)
-  //  - night mode: dim screen, sleepy bias, bedtime greeting
   pet_reaction_init();
   screen_touch_init();
   head_sensor_init();   // after pet_reaction_init(): uses its sensitivity
   body_shake_init();
   battery_reaction_init();
-  night_mode_init();
   roboeyes_eyecolor_init();   // 감정별 눈 그라데이션 색(SPIFFS) 로드
 
   //ヒープメモリ残量確認(デバッグ用)
@@ -775,13 +815,15 @@ void loop()
   // internal-I2C access (head sensor, IMU, backlight) stays serialized
   // with the framework and never races on the shared bus. Each is self-throttled.
   pet_reaction_tick(); // delayed "pet" sound (face first)
+  status_led_tick();   // LED ring: listening / thinking / speaking
+  brightness_tick();   // apply a brightness change requested by voice/web
   body_shake_tick();   // body lifted / shaken (IMU) — separate from petting
-  reaction_expression_tick();   // return reaction faces to Neutral
+  reaction_expression_tick();
+  gesture_follow_expression_tick();   // 표정이 바뀌면 맞는 고개 제스처   // return reaction faces to Neutral
   screen_touch_tick();
   head_sensor_tick();   // StackChan body HEAD sensor (Si12T) → pet reaction
   if (head_sensor_take_double_tap()) get_current_mod()->head_double_tapped();
   battery_reaction_tick();
-  night_mode_tick();
 
   ModBase* mod = get_current_mod();
   mod->idle();

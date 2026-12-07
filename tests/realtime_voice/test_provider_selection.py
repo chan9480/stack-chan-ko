@@ -26,13 +26,15 @@ class RealtimeProviderContractTests(unittest.TestCase):
         self.assertIn('llm_type == LLM_TYPE_GEMINI) provider = "gemini"', robot)
         self.assertIn('provider: "gemini"', sample)
 
-    def test_realtime_ai_tap_area_covers_the_whole_screen(self):
+    def test_listening_is_toggled_by_head_double_tap_not_screen_tap(self):
+        # stack-chan-ko: a screen tap only makes Stack-chan look at the touch;
+        # a head double tap starts/stops listening (and cuts off speech).
         source = (ROOT / "firmware/src/mod/AiStackChan/RealtimeAiMod.cpp").read_text()
-        handler = source.split("void RealtimeAiMod::display_touched", 1)[1].split(
-            "void RealtimeAiMod::doubleTapped", 1
-        )[0]
-        self.assertIn("toggleRealtimeRecord();", handler)
-        self.assertNotIn("box_stt.contain", handler)
+        screen = source.split("void RealtimeAiMod::display_touched", 1)[1].split("\n}\n", 1)[0]
+        head = source.split("void RealtimeAiMod::head_double_tapped", 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn("toggleRealtimeRecord", screen)
+        self.assertIn("toggleRealtimeRecord();", head)
+        self.assertIn("requestInterrupt();", head)
 
     def test_stopping_capture_flushes_live_audio(self):
         base = (ROOT / "firmware/src/llm/RealtimeLLMBase.cpp").read_text()

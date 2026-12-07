@@ -5,7 +5,6 @@
 #include <ArduinoJson.h>
 #include <Avatar.h>                 // m5avatar::Expression, Avatar (getExpression)
 #include "face/RoboEyesView.h"
-#include "NightMode.h"              // night_mode_is_night() — 수면/밤모드 눈 감기
 #include "Sfx.h"                    // 감정/취침·기상 효과음 이벤트
 // ⚠️ FluxGarage_RoboEyes.h 는 전역변수(BGCOLOR/MAINCOLOR) + 매크로(DEFAULT/ON/OFF/N/E/S/W..)를
 //    뿌리므로 반드시 맨 마지막에, 이 .cpp 한 곳에서만 include.
@@ -111,7 +110,12 @@ String                  g_status;          // 상단 상태 텍스트("듣는 �
 bool                    g_qrOn = false;    // QR 표시 중이면 눈 대신 QR
 String                  g_qrUrl;
 float                   g_talkLevel = 0.0f; // 발화 중 오디오 레벨(0~1), 말하는 눈 진동용
-bool                    g_sleeping = false; // 수면/밤모드 = 눈 감김
+bool                    g_thinking = false; // 도구 실행 중 "생각 중" 시선
+bool                    g_listening = false;// 듣는 중: 정면을 바라봄
+float                   g_touchNx = 0, g_touchNy = 0;   // 화면 터치 방향(-1..1)
+uint32_t                g_touchUntil = 0;
+int                     g_deco = 0;         // 반응 장식 종류(RoboEyesDeco)
+uint32_t                g_decoStart = 0, g_decoUntil = 0;
 uint32_t                g_lastEmoSfxMs = 0; // 감정 효과음 쿨다운(도배 방지)
 
 // m5avatar::Expression → sfx 이벤트 이름
@@ -199,6 +203,54 @@ void applyMood(int expr) {
 }
 }  // namespace
 
+// ── 반응 장식(눈 위에 겹쳐 그림). 눈의 현재 위치 + 숨쉬기 오프셋을 기준으로 해서
+//    눈과 함께 움직인다. 시간 지나면 사라짐. 모두 loop 태스크에서 호출된다.
+// 홍조: 눈 아래에 짧은 대각선 빗금(///) 여러 개.
+static void draw_blush(int cx, int cy, uint16_t col) {
+  for (int k = 0; k < 4; k++) {
+    int x = cx - 15 + k * 9;
+    g_cv->drawWideLine(x, cy + 5, x + 7, cy - 5, 1.5f, col);
+  }
+}
+static void draw_decoration() {
+  if (g_deco == 0) return;
+  uint32_t now = millis();
+  if ((int32_t)(now - g_decoUntil) >= 0) { g_deco = 0; return; }
+  float t = (float)(now - g_decoStart) / (float)(g_decoUntil - g_decoStart);   // 0..1
+  int lx = g_eyes.eyeLx + g_disp.ox, ly = g_eyes.eyeLy + g_disp.oy;
+  int rx = g_eyes.eyeRx + g_disp.ox, ry = g_eyes.eyeRy + g_disp.oy;
+  int lw = g_eyes.eyeLwidthCurrent, lh = g_eyes.eyeLheightCurrent;
+  int rw = g_eyes.eyeRwidthCurrent, rh = g_eyes.eyeRheightCurrent;
+  switch (g_deco) {
+    case ROBOEYES_DECO_BLUSH: {                      // 쓰다듬기·세워 줌: 볼 홍조(빗금)
+      uint16_t blush = g_cv->color565(255, 110, 150);
+      draw_blush(lx + lw / 2, ly + lh + 12, blush);
+      draw_blush(rx + rw / 2, ry + rh + 12, blush);
+      (void)t;
+      break;
+    }
+    case ROBOEYES_DECO_SWEAT: {                      // 넘어짐: 오른쪽 이마에 땀방울
+      uint16_t blue = g_cv->color565(110, 180, 255);
+      int cx = rx + rw + 6, cy = ry + 4 + (int)(t * 12.0f);
+      g_cv->fillCircle(cx, cy + 8, 7, blue);
+      g_cv->fillTriangle(cx - 7, cy + 6, cx + 7, cy + 6, cx, cy - 8, blue);
+      break;
+    }
+    case ROBOEYES_DECO_DIZZY: {                      // 흔들림: 머리 위에서 도는 원
+      uint16_t col = g_cv->color565(255, 220, 90);
+      int cx = (lx + rx + rw) / 2, cy = (ly < ry ? ly : ry) - 14;
+      if (cy < 14) cy = 14;
+      int a0 = (int)(now / 3) % 360;
+      for (int r = 6; r <= 14; r += 4) {
+        g_cv->drawArc(cx, cy, r, r - 2, a0, a0 + 240, col);
+        a0 += 120;
+      }
+      break;
+    }
+    default: g_deco = 0; break;
+  }
+}
+
 void roboeyes_view_begin() {
   if (g_ready) return;
   g_cv = new M5Canvas(&M5.Display);
@@ -218,6 +270,9 @@ void roboeyes_view_begin() {
   g_eyes.setAutoblinker(ON, 3, 2);     // 3초(+0~2초)마다 깜빡
   g_eyes.setIdleMode(ON, 2, 2);        // 2초(+0~2초)마다 시선 이동
   g_eyes.setIdleVRange(67);            // 시선 상하 이동을 화면 상단 2/3로 제한(아랫부분 미사용)
+  // RoboEyes starts with closed eyes and opens them on the first blink. With
+  // "눈 깜빡임" off there is no blink, so open them explicitly.
+  g_eyes.open();
   g_ready = true;
   Serial.println("[roboeyes] view ready (320x240, PSRAM)");
 }
@@ -241,32 +296,13 @@ void roboeyes_view_render() {
   if (!g_ready) return;
   if (m5avatar::g_avatar_sd_pause) return;   // SD 읽기(효과음) 중 → LCD 건드리지 않음
 
-  // 수면/밤모드: 눈 감기(autoblink/idle off). "잘자"·시간기반 밤 모두 적용(night_mode_is_night).
-  // 백라이트 어둑하게는 NightMode 가 이미 처리(M5.Display.setBrightness).
   // Re-apply the mood (and thus eye wandering) when the idle setting changes.
   { static bool lastWander = true; bool w = eyes_wander_allowed();
     if (w != lastWander) { lastWander = w; g_lastExpr = -1; } }
   { static int lastBlink = -2; int k = autoblink_key();
-    if (k != lastBlink && !g_sleeping) { lastBlink = apply_autoblink(); } }
+    if (k != lastBlink) { lastBlink = apply_autoblink(); } }
 
-  bool sleeping = night_mode_is_night();
-  if (sleeping != g_sleeping) {
-    g_sleeping = sleeping;
-    if (sleeping) {
-      g_eyes.setAutoblinker(OFF);
-      g_eyes.setIdleMode(OFF);
-      g_eyes.close();                        // 눈 감김(자는 모습)
-      sfx_play_event("sleep");               // 취침 효과음(매핑 시)
-    } else {
-      apply_autoblink();
-      eyes_idle_default();
-      g_eyes.open();                         // 깨어남
-      g_lastExpr = -1;                       // 표정 재적용
-      sfx_play_event("wake");                // 기상 효과음(매핑 시)
-    }
-  }
-
-  if (!sleeping) {                           // 자는 동안엔 표정 무시(감은 눈 유지)
+  {
     int expr = (int)avatar.getExpression();  // 단일 진실원: 모든 setExpression 호출처가 자동 반영
     if (expr != g_lastExpr) {
       applyMood(expr);
@@ -291,12 +327,37 @@ void roboeyes_view_render() {
     g_cv->drawString(g_qrUrl.c_str(), 160, 222);
   } else {
     // 말하는 눈: 발화 중 미세 상하 진동(입이 없으니 눈으로 "말하는 느낌"). 자는 중엔 정지.
-    if (!g_sleeping && g_talkLevel > 0.06f) g_eyes.setVFlicker(true, 1 + (int)(g_talkLevel * 3.0f));
+    if (g_talkLevel > 0.06f) g_eyes.setVFlicker(true, 1 + (int)(g_talkLevel * 3.0f));
     else                                    g_eyes.setVFlicker(false, 0);
 
+    // 시선 덮어쓰기: 생각 중 > 듣는 중 > 표정(평소 배회/Sad 시선). 한 곳에서만 정한다.
+    //  - 생각 중(도구 실행): 오른쪽 위를 본다.
+    //  - 듣는 중: 배회를 멈추고 정면 약간 위를 본다(귀 기울이는 느낌).
+    //  - 화면 터치(가장 우선, 몇 초): 누른 쪽을 본다.
+    { enum { OV_NONE, OV_THINK, OV_LISTEN, OV_TOUCH };
+      static int cur = OV_NONE;
+      bool touching = (int32_t)(millis() - g_touchUntil) < 0;
+      int want = touching ? OV_TOUCH : (g_thinking ? OV_THINK : (g_listening ? OV_LISTEN : OV_NONE));
+      if (want != OV_NONE) {
+        g_eyes.setIdleMode(OFF);
+        if (want == OV_TOUCH) {
+          int hx = g_eyes.getScreenConstraint_X() / 2, hy = g_eyes.getScreenConstraint_Y() / 2;
+          g_eyes.eyeLxNext = hx + (int)(g_touchNx * hx * 0.9f);
+          g_eyes.eyeLyNext = hy + (int)(g_touchNy * hy * 0.9f);
+        } else if (want == OV_THINK) {
+          g_eyes.eyeLxNext = (g_eyes.getScreenConstraint_X() * 70) / 100;
+          g_eyes.eyeLyNext = 0;
+        } else {
+          g_eyes.eyeLxNext = g_eyes.getScreenConstraint_X() / 2;
+          g_eyes.eyeLyNext = (g_eyes.getScreenConstraint_Y() * 35) / 100;
+        }
+      } else if (cur != OV_NONE) {
+        g_lastExpr = -1;                      // 다음 프레임에 표정(과 배회 설정) 재적용
+      }
+      cur = want; }
     // 숨쉬기(±4 px, 6.6초 주기) + 미세 단속운동(1~3초마다 ±1 px 점프). 그리기에만 적용.
-    // 실기 확인: ±10 px는 너무 많이 움직임. (처음 "안 보임"은 표정 설정이 꺼져 있었던 것)
-    if (!g_sleeping && idle_motion_breath()) {
+    // (±10 px는 너무 많이 움직였음)
+    if (idle_motion_breath()) {
       static uint32_t nextSacc = 0;
       static int sx = 0, sy = 0;
       uint32_t t = millis();
@@ -310,6 +371,7 @@ void roboeyes_view_render() {
       g_disp.ox = 0; g_disp.oy = 0;
     }
     g_eyes.drawEyes();                        // 눈 그리기(어댑터 display()=no-op → push 안 함)
+    draw_decoration();                        // 반응 장식(홍조 빗금·땀·어지러움) 겹쳐 그리기
 
     // 시선↔서보: 눈 목표 위치 → avatar gaze. 서보 태스크가 servo_home=false(발화 중)일 때
     // 머리로 따라감(서보 루프 2초 주기라 안 떨림). idle 중엔 servo_home=true 라 머리 정지.
@@ -321,7 +383,7 @@ void roboeyes_view_render() {
     if (v > 1) v = 1; else if (v < -1) v = -1;
     avatar.setGaze(v, h);
 
-    if (!g_sleeping && g_status.length()) {   // 하단 상태 텍스트 오버레이(자는 중엔 숨김)
+    if (g_status.length()) {   // 하단 상태 텍스트 오버레이(자는 중엔 숨김)
       g_cv->setFont(&fonts::efontKR_16);
       g_cv->setTextColor(0xFFFF, 0x0000);     // 흰색
       g_cv->setTextDatum(textdatum_t::bottom_center);
@@ -338,6 +400,14 @@ void roboeyes_view_set_qr(const char* url)      { if (url) { g_qrUrl = url; g_qr
 void roboeyes_view_clear_qr()                   { g_qrOn = false; }
 bool roboeyes_view_qr_shown()                   { return g_qrOn; }
 void roboeyes_view_set_talk(float level)        { g_talkLevel = (level < 0) ? 0 : (level > 1 ? 1 : level); }
+void roboeyes_view_set_thinking(bool thinking)  { g_thinking = thinking; }
+void roboeyes_view_set_listening(bool listening){ g_listening = listening; }
+void roboeyes_view_look(float nx, float ny, uint32_t ms) {
+  g_touchNx = nx; g_touchNy = ny; g_touchUntil = millis() + ms;
+}
+void roboeyes_view_decorate(int kind, uint32_t ms) {
+  g_deco = kind; g_decoStart = millis(); g_decoUntil = g_decoStart + ms;
+}
 
 // ── 감정별 눈 그라데이션 색: SPIFFS 저장/로드 + 웹 JSON ──────────────────────
 #define EYECOLOR_CFG "/eyecolor.json"

@@ -49,6 +49,7 @@ public:
     void onWebSocketTick() override;
     void requestReconnect() override;
     bool isSessionReady() override { return webSocket.isConnected() && setupDone; }
+    bool supportsInterrupt() override { return true; }
 };
 
 

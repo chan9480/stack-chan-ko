@@ -28,6 +28,10 @@ bool   idle_motion_gaze_wander();   // 표정 + "시선 두리번거림" (eyes w
 bool   idle_motion_held();          // a reaction/touch asked to keep the current gaze
 bool   idle_motion_breath();        // 표정 + "눈 숨쉬기" (on-screen only)
 bool   idle_motion_torque_release();// release servo torque while the head is still
+bool   idle_motion_led_status();    // body LED ring shows conversation state
+bool   idle_motion_speak_motion();  // "말할 때 고개 같이 움직이기"
+bool   idle_motion_gesture_enabled();  // "표정에 맞춰 고개 제스처" (페르소나)
+uint32_t idle_motion_head_gap_ms();  // next "아무 일 없을 때 움직이기" interval (행동 활발함/간격)
 bool   idle_motion_blink(int* minSec, int* maxSec);  // face autoblink on ("눈 깜빡임" only) + interval range
 
 #endif  // _IDLE_MOTION_H

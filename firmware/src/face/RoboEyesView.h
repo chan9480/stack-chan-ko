@@ -18,6 +18,16 @@ bool roboeyes_view_ready();
 
 // 발화 중 "말하는 눈": 오디오 레벨(0.0~1.0)을 매 프레임 전달. 0=정지(립싱크 대체).
 void roboeyes_view_set_talk(float level);
+// "생각 중"(도구 실행 중): 눈 배회를 멈추고 위쪽을 바라본다. 끝나면 표정 재적용.
+void roboeyes_view_set_thinking(bool thinking);
+// 듣는 중: 배회를 멈추고 정면 약간 위를 본다. (생각 중이 우선)
+void roboeyes_view_set_listening(bool listening);
+// 화면 터치: ms 동안 nx/ny(-1..1, 화면 오른쪽·아래가 +) 방향을 본다. 가장 우선.
+void roboeyes_view_look(float nx, float ny, uint32_t ms);
+
+// 반응 장식: 눈 위에 겹쳐 그림, ms 뒤 사라짐.
+enum RoboEyesDeco { ROBOEYES_DECO_NONE = 0, ROBOEYES_DECO_BLUSH = 1, ROBOEYES_DECO_SWEAT = 2, ROBOEYES_DECO_DIZZY = 3 };
+void roboeyes_view_decorate(int kind, uint32_t ms);
 
 // ── 오버레이 (서브창 대체: 눈 스프라이트에 직접 합성) ──
 void roboeyes_view_set_status(const char* utf8);  // 상단 상태 텍스트("듣는 중..." 등). ""=숨김
